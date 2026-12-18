@@ -480,11 +480,12 @@ def anova_twoway(
     """Perform a two-way (factorial) ANOVA.
 
     The ``group`` parameter must be a list of at least two factor column names.
-    With two factors, the reported result is the ``A * B`` interaction. With
-    three or more factors, it is the highest-order interaction, for example
-    ``A * B * C``. Pingouin computes three or more factors through its
-    statsmodels backend. The full ANOVA table, including all main effects and
-    interactions, is stored in ``result.details``.
+    The headline result fields report the highest-order interaction: ``A * B``
+    with two factors, or for example ``A * B * C`` with three or more factors.
+    Pingouin computes three or more factors through its statsmodels backend.
+    Every non-residual term is reported in two places. The full ANOVA table is
+    stored in ``result.details``, and ``result.extra["effects"]`` holds one
+    mapping per term with keys ``source``, ``F``, ``p``, and ``np2``.
 
     Parameters
     ----------
@@ -504,9 +505,10 @@ def anova_twoway(
     Returns
     -------
     TestResult
-        A result named for the reported ANOVA source, containing its ``F``
-        statistic, p-value, partial eta-squared (``np2``), and the complete
-        ANOVA table in ``details``.
+        A result named for the highest-order interaction, containing its ``F``
+        statistic, p-value, and partial eta-squared (``np2``). The complete
+        ANOVA table is in ``details``, and every non-residual term with its
+        ``source``, ``F``, ``p``, and ``np2`` is in ``extra["effects"]``.
 
     Raises
     ------
@@ -549,6 +551,16 @@ def anova_twoway(
         )
     row = interaction.iloc[0]
     source_name = str(row["Source"])
+    effects = [
+        {
+            "source": str(table_row["Source"]),
+            "F": float(table_row["F"]),
+            "p": float(table_row["p_unc"]),
+            "np2": float(table_row["np2"]),
+        }
+        for _, table_row in pg_res.iterrows()
+        if str(table_row["Source"]).strip().lower() not in {"residual", "error"}
+    ]
 
     return TestResult(
         test_name=f"Two-way ANOVA ({source_name})",
@@ -556,4 +568,5 @@ def anova_twoway(
         p_value=float(row["p_unc"]),
         effect_size={"np2": float(row["np2"])},
         details=pg_res,
+        extra={"effects": effects},
     )

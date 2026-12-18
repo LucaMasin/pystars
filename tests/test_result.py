@@ -48,6 +48,29 @@ def make_result_with_posthoc() -> TestResult:
     )
 
 
+def make_result_with_effects() -> TestResult:
+    return TestResult(
+        test_name="Two-way ANOVA (A * B)",
+        statistic=2.5,
+        p_value=0.12,
+        effect_size={"np2": 0.05},
+        details=pd.DataFrame(
+            [
+                {"Source": "A", "F": 4.0, "p_unc": 0.04, "np2": 0.10},
+                {"Source": "B", "F": 1.2, "p_unc": 0.30, "np2": 0.03},
+                {"Source": "A * B", "F": 2.5, "p_unc": 0.12, "np2": 0.05},
+            ]
+        ),
+        extra={
+            "effects": [
+                {"source": "A", "F": 4.0, "p": 0.04, "np2": 0.10},
+                {"source": "B", "F": 1.2, "p": 0.30, "np2": 0.03},
+                {"source": "A * B", "F": 2.5, "p": 0.12, "np2": 0.05},
+            ]
+        },
+    )
+
+
 class TestToDataframe:
     def test_simple_result_core_columns(self):
         df = make_simple_result().to_dataframe()
@@ -73,6 +96,17 @@ class TestToDataframe:
         assert "normality_statistic" in df.columns
         assert "equal_variance_p" in df.columns
         assert df.loc[0, "normality_p"] == pytest.approx(0.45)
+
+    def test_effects_flattened_into_one_row(self):
+        df = make_result_with_effects().to_dataframe()
+        assert len(df) == 1
+        assert df.loc[0, "effect_A_F"] == pytest.approx(4.0)
+        assert df.loc[0, "effect_A_p"] == pytest.approx(0.04)
+        assert df.loc[0, "effect_A_np2"] == pytest.approx(0.10)
+        assert df.loc[0, "effect_B_p"] == pytest.approx(0.30)
+        assert df.loc[0, "effect_A_B_F"] == pytest.approx(2.5)
+        assert df.loc[0, "effect_A_B_p"] == pytest.approx(0.12)
+        assert df.loc[0, "effect_A_B_np2"] == pytest.approx(0.05)
 
     def test_posthoc_present_marked(self):
         df = make_result_with_posthoc().to_dataframe()
@@ -194,6 +228,13 @@ class TestSummary:
         s = make_result_with_posthoc().summary()
         assert "tukey" in s.lower()
 
+    def test_summary_lists_every_effect_term(self):
+        s = make_result_with_effects().summary()
+        assert "Effects:" in s
+        assert "A: F=4, p=0.04, np2=0.1" in s
+        assert "B: F=1.2, p=0.3, np2=0.03" in s
+        assert "A * B: F=2.5, p=0.12, np2=0.05" in s
+
 
 class TestRichOutput:
     def test_show_runs_without_error(self):
@@ -226,6 +267,17 @@ class TestRichOutput:
         buf = io.StringIO()
         Console(file=buf, width=80).print(result)
         assert "not rejected" in buf.getvalue()
+
+    def test_rich_lists_every_effect_term(self):
+        buf = io.StringIO()
+        Console(file=buf, width=120).print(make_result_with_effects())
+        output = buf.getvalue()
+        assert "Effects" in output
+        assert "A" in output
+        assert "B" in output
+        assert "A * B" in output
+        assert "0.04" in output
+        assert "0.12" in output
 
     def test_rich_displays_skipped_small_n_normality(self):
         result = TestResult(

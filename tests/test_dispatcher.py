@@ -162,6 +162,48 @@ def twoway_data(rng):
     return pd.DataFrame(rows)
 
 
+@pytest.fixture
+def twoway_main_effect_only():
+    """Balanced 2x2 design where only factor A has an effect."""
+    rng = np.random.default_rng(100)
+    rows = []
+    for a in ["a1", "a2"]:
+        for b in ["b1", "b2"]:
+            mean = 10.0 if a == "a1" else 20.0
+            for v in rng.normal(mean, 1.5, 25):
+                rows.append({"A": a, "B": b, "value": v})
+    return pd.DataFrame(rows)
+
+
+@pytest.fixture
+def twoway_no_effect():
+    """Balanced 2x2 design with no factor effects."""
+    rng = np.random.default_rng(100)
+    rows = []
+    for a in ["a1", "a2"]:
+        for b in ["b1", "b2"]:
+            for v in rng.normal(10.0, 1.5, 25):
+                rows.append({"A": a, "B": b, "value": v})
+    return pd.DataFrame(rows)
+
+
+@pytest.fixture
+def twoway_interaction_only():
+    """Balanced 2x2 design where only the interaction has an effect."""
+    rng = np.random.default_rng(100)
+    means = {
+        ("a1", "b1"): 10.0,
+        ("a1", "b2"): 20.0,
+        ("a2", "b1"): 20.0,
+        ("a2", "b2"): 10.0,
+    }
+    rows = []
+    for (a, b), mean in means.items():
+        for v in rng.normal(mean, 1.5, 25):
+            rows.append({"A": a, "B": b, "value": v})
+    return pd.DataFrame(rows)
+
+
 # ================================================================ tests
 
 
@@ -262,6 +304,84 @@ class TestTwoWayDispatch:
         assert "Two-way ANOVA" in result.test_name
         assert result.details is not None
         assert result.p_value < 0.05  # interaction should be significant
+
+    def test_main_effect_only_runs_posthoc_and_reports_all_terms(self, twoway_main_effect_only):
+        result = test(twoway_main_effect_only, value="value", group=["A", "B"])
+        effects = {effect["source"]: effect for effect in result.extra["effects"]}
+        assert set(effects) == {"A", "B", "A * B"}
+        assert effects["A"]["p"] < 0.05
+        assert effects["B"]["p"] > 0.05
+        assert effects["A * B"]["p"] > 0.05
+        # The headline fields keep reporting the highest-order interaction.
+        assert result.p_value == pytest.approx(effects["A * B"]["p"])
+        assert result.statistic == pytest.approx(effects["A * B"]["F"])
+        assert result.effect_size["np2"] == pytest.approx(effects["A * B"]["np2"])
+        assert result.posthoc is not None
+        assert result.posthoc.test_name == "Tukey HSD"
+        assert len(result.posthoc.pairwise) == 6
+
+    def test_nothing_significant_skips_posthoc(self, twoway_no_effect):
+        result = test(twoway_no_effect, value="value", group=["A", "B"])
+        assert all(effect["p"] > 0.05 for effect in result.extra["effects"])
+        assert result.posthoc is None
+
+    def test_interaction_only_runs_posthoc(self, twoway_interaction_only):
+        result = test(twoway_interaction_only, value="value", group=["A", "B"])
+        effects = {effect["source"]: effect for effect in result.extra["effects"]}
+        assert effects["A"]["p"] > 0.05
+        assert effects["B"]["p"] > 0.05
+        assert effects["A * B"]["p"] < 0.05
+        assert result.posthoc is not None
+        assert result.posthoc.test_name == "Tukey HSD"
+
+    def test_auto_posthoc_false_suppresses_main_effect_posthoc(self, twoway_main_effect_only):
+        result = test(
+            twoway_main_effect_only,
+            value="value",
+            group=["A", "B"],
+            auto_posthoc=False,
+        )
+        assert result.posthoc is None
+
+    def test_posthoc_gating_ignores_nan_term_p(self, twoway_main_effect_only, monkeypatch):
+        fake = pd.DataFrame(
+            [
+                {"Source": "A", "F": float("nan"), "p_unc": float("nan"), "np2": float("nan")},
+                {"Source": "B", "F": 1.0, "p_unc": 0.5, "np2": 0.02},
+                {"Source": "A * B", "F": 2.0, "p_unc": 0.8, "np2": 0.05},
+                {
+                    "Source": "Residual",
+                    "F": float("nan"),
+                    "p_unc": float("nan"),
+                    "np2": float("nan"),
+                },
+            ]
+        )
+        monkeypatch.setattr("pystars.tests_continuous.pg.anova", lambda **kwargs: fake.copy())
+        result = test(twoway_main_effect_only, value="value", group=["A", "B"])
+        assert math.isnan(result.extra["effects"][0]["p"])
+        assert result.posthoc is None
+
+    def test_posthoc_gating_runs_for_other_finite_sig_term_with_nan_present(
+        self, twoway_main_effect_only, monkeypatch
+    ):
+        fake = pd.DataFrame(
+            [
+                {"Source": "A", "F": float("nan"), "p_unc": float("nan"), "np2": float("nan")},
+                {"Source": "B", "F": 4.0, "p_unc": 0.01, "np2": 0.2},
+                {"Source": "A * B", "F": 2.0, "p_unc": 0.8, "np2": 0.05},
+                {
+                    "Source": "Residual",
+                    "F": float("nan"),
+                    "p_unc": float("nan"),
+                    "np2": float("nan"),
+                },
+            ]
+        )
+        monkeypatch.setattr("pystars.tests_continuous.pg.anova", lambda **kwargs: fake.copy())
+        result = test(twoway_main_effect_only, value="value", group=["A", "B"])
+        assert result.posthoc is not None
+        assert result.posthoc.test_name == "Tukey HSD"
 
 
 class TestPairedManyGroups:

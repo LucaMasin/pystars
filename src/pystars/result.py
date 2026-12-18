@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -74,8 +75,12 @@ class TestResult:
             optional correction fields, flattened effect sizes, flattened
             assumptions, and a post-hoc test-name column. Nested dictionaries
             use underscore-separated keys such as ``normality_p``; lists and
-            tuples use indexed keys such as ``CI95%_0``. Detailed and pairwise
-            dataframes are not expanded into this one-row representation.
+            tuples use indexed keys such as ``CI95%_0``. Factorial ANOVA
+            terms from ``extra["effects"]`` become columns such as
+            ``effect_A_F``, ``effect_A_p``, and ``effect_A_np2``, with
+            non-alphanumeric runs in term names replaced by underscores.
+            Detailed and pairwise dataframes are not expanded into this
+            one-row representation.
 
         Examples
         --------
@@ -100,6 +105,13 @@ class TestResult:
         if self.assumptions:
             for prefix, sub in self.assumptions.items():
                 row.update(_flatten(sub, prefix=prefix))
+        effects = self.extra.get("effects") if self.extra else None
+        if effects:
+            for effect in effects:
+                prefix = _effect_column_prefix(str(effect["source"]))
+                row[f"{prefix}_F"] = effect["F"]
+                row[f"{prefix}_p"] = effect["p"]
+                row[f"{prefix}_np2"] = effect["np2"]
         if self.posthoc is not None:
             names = (
                 self.posthoc.test_name
@@ -124,8 +136,8 @@ class TestResult:
         -------
         str
             Multiline text containing the test name, statistic, p-value,
-            correction information, effect sizes, assumption verdicts, and
-            post-hoc names when those fields are present. P-values below
+            correction information, effect sizes, factorial ANOVA terms when
+            present, assumption verdicts, and post-hoc names. P-values below
             ``1e-4`` are displayed as ``<0.0001``. Assumption verdicts use the
             stored ``passed`` value, or fall back to comparing ``p`` with
             ``alpha`` at ``0.05`` when the stored verdict is absent.
@@ -152,6 +164,15 @@ class TestResult:
                 else:
                     es_parts.append(f"{k}={self._fmt_num(v)}")
             lines.append(f"Effect size: {', '.join(es_parts)}")
+        effects = self.extra.get("effects") if self.extra else None
+        if effects:
+            lines.append("Effects:")
+            for effect in effects:
+                lines.append(
+                    f"  {effect['source']}: F={self._fmt_num(effect['F'])}, "
+                    f"p={self._p_string(effect['p'])}, "
+                    f"np2={self._fmt_num(effect['np2'])}"
+                )
         if self.assumptions:
             lines.append("Assumptions:")
             for name, sub in self.assumptions.items():
@@ -181,8 +202,9 @@ class TestResult:
         Returns
         -------
         rich.panel.Panel
-            A Rich panel containing the test result, assumptions, detailed
-            table, and pairwise table when available.
+            A Rich panel containing the test result, factorial ANOVA terms
+            when present, assumptions, detailed table, and pairwise table when
+            available.
         """
         table = Table(show_header=True, header_style="bold", box=None, padding=(0, 1))
         table.add_column("Field", style="cyan")
@@ -206,6 +228,28 @@ class TestResult:
                     table.add_row(k, self._fmt_num(v))
 
         renderables: list[Any] = [table]
+
+        effects = self.extra.get("effects") if self.extra else None
+        if effects:
+            effect_table = Table(
+                show_header=True,
+                header_style="bold",
+                box=None,
+                padding=(0, 1),
+                title="Effects",
+            )
+            effect_table.add_column("Source", style="cyan")
+            effect_table.add_column("F", justify="right")
+            effect_table.add_column("p-value", justify="right")
+            effect_table.add_column("np2", justify="right")
+            for effect in effects:
+                effect_table.add_row(
+                    str(effect["source"]),
+                    self._fmt_num(effect["F"]),
+                    self._p_string(effect["p"]),
+                    self._fmt_num(effect["np2"]),
+                )
+            renderables.append(effect_table)
 
         if self.assumptions:
             assump = Table(show_header=True, header_style="bold", box=None, padding=(0, 1))
@@ -306,6 +350,11 @@ class TestResult:
 
 
 # --------------------------------------------------------------------- helpers
+
+
+def _effect_column_prefix(source: str) -> str:
+    token = re.sub(r"[^0-9A-Za-z]+", "_", source).strip("_")
+    return f"effect_{token}" if token else "effect"
 
 
 def _flatten(d: dict[str, Any], *, prefix: str = "") -> dict[str, Any]:

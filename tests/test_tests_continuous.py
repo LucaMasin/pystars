@@ -336,6 +336,79 @@ class TestTwoWayAnova:
         assert result.p_value == pytest.approx(expected_p)
         assert result.effect_size["np2"] == pytest.approx(expected_np2)
 
+    def test_all_terms_match_manual_balanced_ss(self):
+        cells = {
+            ("a1", "b1"): [1.0, 2.0, 3.0, 4.0],
+            ("a1", "b2"): [2.0, 3.0, 4.0, 5.0],
+            ("a2", "b1"): [3.0, 4.0, 5.0, 6.0],
+            ("a2", "b2"): [10.0, 11.0, 12.0, 13.0],
+        }
+        rows = [
+            {"A": a, "B": b, "y": value} for (a, b), values in cells.items() for value in values
+        ]
+        df = pd.DataFrame(rows)
+        result = anova_twoway(df, value="y", group=["A", "B"])
+
+        n_cell = 4
+        n_a = 2
+        n_b = 2
+        n = len(df)
+        grand = df["y"].mean()
+        mean_a = df.groupby("A")["y"].mean()
+        mean_b = df.groupby("B")["y"].mean()
+        cell_mean = df.groupby(["A", "B"])["y"].mean()
+        ss_a = n_cell * n_b * sum((mean_a[a] - grand) ** 2 for a in mean_a.index)
+        ss_b = n_cell * n_a * sum((mean_b[b] - grand) ** 2 for b in mean_b.index)
+        ss_ab = sum(
+            n_cell * (cell_mean[(a, b)] - mean_a[a] - mean_b[b] + grand) ** 2
+            for a, b in cell_mean.index
+        )
+        ss_err = sum(((sub["y"] - sub["y"].mean()) ** 2).sum() for _, sub in df.groupby(["A", "B"]))
+        df_err = n - n_a * n_b
+        expected = {"A": ss_a, "B": ss_b, "A * B": ss_ab}
+
+        assert result.extra is not None
+        effects = {effect["source"]: effect for effect in result.extra["effects"]}
+        assert set(effects) == set(expected)
+        details = result.details.set_index("Source")
+        for source, ss in expected.items():
+            f_value = ss / (ss_err / df_err)
+            p_value = stats.f.sf(f_value, 1, df_err)
+            np2 = ss / (ss + ss_err)
+            assert effects[source]["F"] == pytest.approx(f_value)
+            assert effects[source]["p"] == pytest.approx(p_value)
+            assert effects[source]["np2"] == pytest.approx(np2)
+            assert details.loc[source, "F"] == pytest.approx(f_value)
+            assert details.loc[source, "p_unc"] == pytest.approx(p_value)
+            assert details.loc[source, "np2"] == pytest.approx(np2)
+
+        interaction = effects["A * B"]
+        assert result.statistic == pytest.approx(interaction["F"])
+        assert result.p_value == pytest.approx(interaction["p"])
+        assert result.effect_size["np2"] == pytest.approx(interaction["np2"])
+
+    def test_all_terms_visible_in_summary_and_dataframe(self, twoway_data):
+        result = anova_twoway(twoway_data, value="length", group=["genotype", "time"])
+        sources = [effect["source"] for effect in result.extra["effects"]]
+        assert sources == ["genotype", "time", "genotype * time"]
+        assert "Residual" not in sources
+
+        summary = result.summary()
+        for source in sources:
+            assert f"{source}: F=" in summary
+        assert "Effects:" in summary
+
+        table = result.to_dataframe()
+        assert len(table) == 1
+        effects = {effect["source"]: effect for effect in result.extra["effects"]}
+        assert table.loc[0, "effect_genotype_F"] == pytest.approx(effects["genotype"]["F"])
+        assert table.loc[0, "effect_genotype_p"] == pytest.approx(effects["genotype"]["p"])
+        assert table.loc[0, "effect_genotype_np2"] == pytest.approx(effects["genotype"]["np2"])
+        assert table.loc[0, "effect_time_p"] == pytest.approx(effects["time"]["p"])
+        assert table.loc[0, "effect_genotype_time_p"] == pytest.approx(
+            effects["genotype * time"]["p"]
+        )
+
     def test_interaction_lookup_ignores_row_order(self, monkeypatch):
         df = pd.DataFrame(
             {"A": ["a1", "a1", "a2", "a2"], "B": ["b1", "b2", "b1", "b2"], "y": [1.0, 2, 3, 4]}

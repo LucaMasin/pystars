@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Literal
 
 import pandas as pd
@@ -51,8 +52,10 @@ def test(
     Groups with fewer than :data:`pystars.assumptions.SMALL_N` observations are
     treated as non-normal. The selected result records the assumption checks in
     ``result.assumptions``. ``auto_posthoc`` controls post-hoc execution only
-    for the more-than-two-group and multi-factor branches, and post-hoc tests
-    are run only when the omnibus p-value is less than ``alpha``.
+    for the more-than-two-group and multi-factor branches. Post-hoc tests are
+    run when the omnibus p-value is less than ``alpha``. For a factorial
+    design, any non-residual ANOVA term reaching significance triggers the
+    post-hoc test.
 
     Parameters
     ----------
@@ -191,6 +194,17 @@ def _dispatch_many_groups(data: LongData, *, alpha: float, auto_posthoc: bool) -
     return result
 
 
+def _any_effect_significant(result: TestResult, *, alpha: float) -> bool:
+    effects = result.extra.get("effects") if result.extra else None
+    if effects is None:
+        return result.p_value < alpha
+    for effect in effects:
+        p = float(effect["p"])
+        if math.isfinite(p) and p < alpha:
+            return True
+    return False
+
+
 def _dispatch_twoway(data: LongData, *, alpha: float, auto_posthoc: bool) -> TestResult:
     normality = _check_normality(data, alpha=alpha)
     equal_var = _check_equal_variance(data, alpha=alpha)
@@ -202,7 +216,7 @@ def _dispatch_twoway(data: LongData, *, alpha: float, auto_posthoc: bool) -> Tes
     result = anova_twoway(data.df, value="value", group=data.group_cols)
     result.assumptions = assumptions
 
-    if auto_posthoc and result.p_value < alpha:
+    if auto_posthoc and _any_effect_significant(result, alpha=alpha):
         result.posthoc = posthoc_tukey(data.df, value="value", group="group")
 
     return result

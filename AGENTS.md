@@ -89,7 +89,7 @@ wraps their outputs in a uniform shape.
 
 ```
 n_groups = unique(group)
-multi-factor (>=2 cols) -> two-way ANOVA (highest-order interaction; Tukey posthoc if sig)
+multi-factor (>=2 cols) -> two-way ANOVA (all terms reported; Tukey posthoc if any term sig)
 n_groups == 2:
     paired?
         normality of differences -> Paired t-test : Wilcoxon
@@ -102,7 +102,9 @@ n_groups > 2:
     non-normal         -> Kruskal-Wallis + (sig? Dunn, default p_adjust="holm")
 ```
 
-Post-hoc runs only when `p < alpha` and `auto_posthoc=True`.
+Post-hoc runs only when `p < alpha` and `auto_posthoc=True`. For factorial
+designs, any non-residual term with `p < alpha` triggers post-hoc, and the
+dispatcher ignores NaN p-values when deciding.
 
 PyStars does not support repeated-measures designs with more than two
 conditions yet, and `paired=True` with more than two groups raises
