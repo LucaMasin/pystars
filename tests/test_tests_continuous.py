@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from pystars.result import TestResult
 from pystars.tests_continuous import (
@@ -205,12 +206,159 @@ class TestTwoWayAnova:
         result = anova_twoway(twoway_data, value="length", group=["genotype", "time"])
         assert isinstance(result, TestResult)
         assert "Two-way ANOVA" in result.test_name
+        assert result.test_name == "Two-way ANOVA (genotype * time)"
         assert result.p_value < 0.05
         assert result.details is not None
         # Details table should contain all sources
         sources = result.details["Source"].tolist()
         assert "genotype" in sources
         assert "time" in sources
+        assert "genotype * time" in sources
+
+    def test_interaction_matches_manual_balanced_ss(self):
+        cells = {
+            ("a1", "b1"): [1.0, 2.0, 3.0, 4.0],
+            ("a1", "b2"): [2.0, 3.0, 4.0, 5.0],
+            ("a2", "b1"): [3.0, 4.0, 5.0, 6.0],
+            ("a2", "b2"): [10.0, 11.0, 12.0, 13.0],
+        }
+        rows = [
+            {"A": a, "B": b, "y": value} for (a, b), values in cells.items() for value in values
+        ]
+        df = pd.DataFrame(rows)
+        result = anova_twoway(df, value="y", group=["A", "B"])
+
+        n = 4
+        grand = df["y"].mean()
+        mean_a = df.groupby("A")["y"].mean()
+        mean_b = df.groupby("B")["y"].mean()
+        cell_mean = df.groupby(["A", "B"])["y"].mean()
+        ss_ab = sum(
+            n * (cell_mean[(a, b)] - mean_a[a] - mean_b[b] + grand) ** 2 for a, b in cell_mean.index
+        )
+        ss_err = sum(((sub["y"] - sub["y"].mean()) ** 2).sum() for _, sub in df.groupby(["A", "B"]))
+        df_err = len(df) - 4
+        expected_f = ss_ab / (ss_err / df_err)
+        expected_p = stats.f.sf(expected_f, 1, df_err)
+        expected_np2 = ss_ab / (ss_ab + ss_err)
+
+        assert result.test_name == "Two-way ANOVA (A * B)"
+        assert result.statistic == pytest.approx(expected_f)
+        assert result.p_value == pytest.approx(expected_p)
+        assert result.effect_size["np2"] == pytest.approx(expected_np2)
+
+    def test_interaction_lookup_ignores_row_order(self, monkeypatch):
+        df = pd.DataFrame(
+            {"A": ["a1", "a1", "a2", "a2"], "B": ["b1", "b2", "b1", "b2"], "y": [1.0, 2, 3, 4]}
+        )
+        fake = pd.DataFrame(
+            [
+                {"Source": "A", "F": 1.0, "p_unc": 0.5, "np2": 0.1},
+                {"Source": "A * B", "F": 2.5, "p_unc": 0.01, "np2": 0.2},
+                {"Source": "B", "F": 1.5, "p_unc": 0.2, "np2": 0.1},
+                {
+                    "Source": "Residual",
+                    "F": float("nan"),
+                    "p_unc": float("nan"),
+                    "np2": float("nan"),
+                },
+            ]
+        )
+        monkeypatch.setattr("pystars.tests_continuous.pg.anova", lambda **kwargs: fake.copy())
+        result = anova_twoway(df, value="y", group=["A", "B"])
+        assert result.test_name == "Two-way ANOVA (A * B)"
+        assert result.statistic == pytest.approx(2.5)
+
+    def test_three_factor_reports_highest_order_interaction(self):
+        rng = np.random.default_rng(7)
+        rows = [
+            {"F1": a, "F2": b, "F3": c, "y": rng.normal()}
+            for a in ["a1", "a2"]
+            for b in ["b1", "b2"]
+            for c in ["c1", "c2"]
+            for _ in range(5)
+        ]
+        df = pd.DataFrame(rows)
+        result = anova_twoway(df, value="y", group=["F1", "F2", "F3"])
+
+        n = 5
+        grand = df["y"].mean()
+        m1 = df.groupby("F1")["y"].mean()
+        m2 = df.groupby("F2")["y"].mean()
+        m3 = df.groupby("F3")["y"].mean()
+        m12 = df.groupby(["F1", "F2"])["y"].mean()
+        m13 = df.groupby(["F1", "F3"])["y"].mean()
+        m23 = df.groupby(["F2", "F3"])["y"].mean()
+        cell = df.groupby(["F1", "F2", "F3"])["y"].mean()
+        ss_123 = sum(
+            n
+            * (
+                cell[(a, b, c)]
+                - m12[(a, b)]
+                - m13[(a, c)]
+                - m23[(b, c)]
+                + m1[a]
+                + m2[b]
+                + m3[c]
+                - grand
+            )
+            ** 2
+            for a, b, c in cell.index
+        )
+        ss_err = sum(
+            ((sub["y"] - sub["y"].mean()) ** 2).sum() for _, sub in df.groupby(["F1", "F2", "F3"])
+        )
+        df_err = len(df) - 8
+        expected_f = ss_123 / (ss_err / df_err)
+        expected_p = stats.f.sf(expected_f, 1, df_err)
+        expected_np2 = ss_123 / (ss_123 + ss_err)
+
+        assert result.test_name == "Two-way ANOVA (F1 * F2 * F3)"
+        assert result.statistic == pytest.approx(expected_f)
+        assert result.p_value == pytest.approx(expected_p)
+        assert result.effect_size["np2"] == pytest.approx(expected_np2)
+
+    def test_three_factor_highest_order_selected_before_last_row(self, monkeypatch):
+        rng = np.random.default_rng(0)
+        rows = [
+            {"F1": a, "F2": b, "F3": c, "y": rng.normal()}
+            for a in ["a1", "a2"]
+            for b in ["b1", "b2"]
+            for c in ["c1", "c2"]
+        ]
+        df = pd.DataFrame(rows)
+        fake = pd.DataFrame(
+            [
+                {"Source": "F1 * F2", "F": 1.0, "p_unc": 0.4, "np2": 0.1},
+                {"Source": "F1 * F2 * F3", "F": 4.4, "p_unc": 0.02, "np2": 0.3},
+                {"Source": "F2 * F3", "F": 2.0, "p_unc": 0.1, "np2": 0.2},
+                {
+                    "Source": "Residual",
+                    "F": float("nan"),
+                    "p_unc": float("nan"),
+                    "np2": float("nan"),
+                },
+            ]
+        )
+        monkeypatch.setattr("pystars.tests_continuous.pg.anova", lambda **kwargs: fake.copy())
+        result = anova_twoway(df, value="y", group=["F1", "F2", "F3"])
+        assert result.test_name == "Two-way ANOVA (F1 * F2 * F3)"
+        assert result.statistic == pytest.approx(4.4)
+
+    def test_three_factor_names_c_and_q_work(self):
+        rng = np.random.default_rng(3)
+        rows = [
+            {"C": a, "Q": b, "D": c, "y": rng.normal()}
+            for a in ["a1", "a2"]
+            for b in ["b1", "b2"]
+            for c in ["c1", "c2"]
+            for _ in range(4)
+        ]
+        df = pd.DataFrame(rows)
+        result = anova_twoway(df, value="y", group=["C", "Q", "D"])
+        assert result.test_name == "Two-way ANOVA (C * Q * D)"
+        assert result.details is not None
+        assert "C * Q * D" in result.details["Source"].tolist()
 
     def test_single_factor_raises(self, two_groups_different):
         with pytest.raises(ValueError, match="2 factor"):
