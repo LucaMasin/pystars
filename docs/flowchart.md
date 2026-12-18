@@ -1,6 +1,6 @@
-# Biological Data Test Flowchart
+# Biological data test flowchart
 
-Below is a practical **biological-data statistical test decision flowchart**. It is written for typical experiments: qPCR, imaging quantification, cell counts, fluorescence intensity, RNA-seq summaries, survival/regeneration assays, behavior, etc.
+Below is a flowchart for choosing a statistical test in biological experiments. It covers typical experiments such as quantitative PCR, imaging quantification, cell counts, fluorescence intensity, RNA sequencing summaries, survival or regeneration assays, and behavior.
 
 ```mermaid
 flowchart TD
@@ -73,11 +73,9 @@ flowchart TD
 
 ## Practical version for biological experiments
 
-### 1. First decide the **experimental unit**
+### 1. First decide the experimental unit
 
-This is the most important step.
-
-Use the independent biological unit as `n`, not the number of images, cells, axons, reads, or ROIs unless those are truly independent.
+Use the independent biological unit as `n`, not the number of images, cells, axons, reads, or regions of interest unless those are truly independent.
 
 Examples:
 
@@ -86,18 +84,18 @@ Examples:
 | 500 cells from 3 animals | 500 cells | 3 animals |
 | 20 images from 4 retinas | 20 images | 4 retinas |
 | 100 axons from 5 cultures | 100 axons | 5 cultures |
-| RNA-seq reads | read count | biological replicate |
+| RNA sequencing reads | read count | biological replicate |
 
-When many cells or axons are nested inside animals/cultures, use either:
+When many cells or axons are nested inside animals or cultures, use either:
 
 ```text
-average per animal/culture → test animal-level values
+average per animal or culture, then test animal-level values
 ```
 
-or preferably:
+Or, preferably, use:
 
 ```text
-mixed-effects model: cells nested within animal/culture
+mixed-effects model: cells nested within an animal or culture
 ```
 
 ---
@@ -106,21 +104,21 @@ mixed-effects model: cells nested within animal/culture
 
 ### Two independent groups
 
-Example: WT vs mutant axon length.
+Example: wild-type versus mutant axon length.
 
 | Data behavior | Test |
 |---|---|
-| Roughly normal, similar variance | Student’s t-test |
-| Roughly normal, unequal variance | Welch’s t-test |
+| Roughly normal, similar variance | Student's t-test |
+| Roughly normal, unequal variance | Welch's t-test |
 | Clearly non-normal or small n | Mann-Whitney U or permutation test |
 
-In practice, **Welch’s t-test is often safer than Student’s t-test** for biological data because equal variance is rarely guaranteed.
+For biological data, Welch's t-test is often safer than Student's t-test because equal variance is rarely guaranteed.
 
 ---
 
 ### Two paired groups
 
-Example: before/after treatment in the same culture, injured vs contralateral eye from same animal.
+Example: before and after treatment in the same culture, or injured versus contralateral eye from the same animal.
 
 | Data behavior | Test |
 |---|---|
@@ -132,13 +130,13 @@ Example: before/after treatment in the same culture, injured vs contralateral ey
 
 ### More than two groups
 
-Example: control, injury, injury + drug.
+Example: control, injury, and injury with drug.
 
 | Data behavior | Test |
 |---|---|
-| Normal, equal variance | One-way ANOVA + Tukey |
-| Normal, unequal variance | Welch ANOVA + Games-Howell |
-| Non-normal | Kruskal-Wallis + Dunn’s test |
+| Normal, equal variance | One-way ANOVA with Tukey |
+| Normal, unequal variance | Welch ANOVA with Games-Howell |
+| Non-normal | Kruskal-Wallis with Dunn's test |
 
 ---
 
@@ -154,10 +152,10 @@ time: 0, 1, 3, 7 dpi
 Use:
 
 ```text
-two-way ANOVA / linear model
+two-way ANOVA or linear model
 ```
 
-Ask specifically whether there is an **interaction**:
+Ask whether the factors interact:
 
 ```text
 Does the effect of genotype depend on time?
@@ -179,16 +177,16 @@ axon_length ~ genotype * time + (1 | animal)
 
 ### Counts
 
-Examples: number of regenerating axons, number of surviving RGCs, number of puncta.
+Examples: number of regenerating axons, surviving retinal ganglion cells, or puncta.
 
 | Situation | Test/model |
 |---|---|
 | Simple count data | Poisson regression |
 | Count data with overdispersion | Negative binomial regression |
-| Counts over different areas/time/exposure | Poisson or negative binomial with offset |
-| Counts converted to density | Often linear model/ANOVA, but check distribution |
+| Counts over different areas, times, or exposure | Poisson or negative binomial with offset |
+| Counts converted to density | Often a linear model or ANOVA, but check the distribution |
 
-For biological count data, **negative binomial models are often more robust** than Poisson because biological counts are frequently overdispersed.
+Negative binomial models often fit biological count data better than Poisson models because biological counts are frequently overdispersed.
 
 ---
 
@@ -204,12 +202,12 @@ Use the raw numbers whenever possible.
 
 | Situation | Test/model |
 |---|---|
-| Two groups, small n | Fisher’s exact test |
+| Two groups, small n | Fisher's exact test |
 | Two or more groups | Logistic regression |
 | Overdispersed proportions | Beta-binomial model |
-| Repeated/nested proportions | Mixed-effects logistic regression |
+| Repeated or nested proportions | Mixed-effects logistic regression |
 
-Avoid testing only percentages if the denominators differ a lot.
+Avoid testing percentages alone when the denominators differ a lot.
 
 For example, these are not equally precise:
 
@@ -227,41 +225,41 @@ If you test many things, correct for multiple comparisons.
 | Situation | Correction |
 |---|---|
 | Few planned comparisons | Holm correction |
-| Many exploratory comparisons | Benjamini-Hochberg FDR |
-| RNA-seq / omics | FDR, usually BH-adjusted p-value |
+| Many exploratory comparisons | Benjamini-Hochberg false discovery rate |
+| RNA sequencing or omics | False discovery rate, usually a Benjamini-Hochberg adjusted p-value |
 
 ---
 
-## Minimal decision rules I would use in practice
+## Minimal decision rules for practice
 
 For most biological datasets:
 
-1. **Define the biological replicate correctly.**
+1. Define the biological replicate correctly.
 2. Plot the raw data.
-3. For two independent groups, default to **Welch’s t-test** unless the data are clearly unsuitable.
-4. For 3+ groups with unequal variance, use **Welch ANOVA + Games-Howell**.
-5. For genotype × treatment/time designs, use a **linear model or two-way ANOVA**.
-6. For nested cell/axon/image data, use a **mixed-effects model** or aggregate per animal.
-7. For counts/proportions, use **GLMs**: logistic, Poisson, or negative binomial.
-8. Always report **effect size + confidence interval**, not only significance.
+3. For two independent groups, default to Welch's t-test unless the data are clearly unsuitable.
+4. For three or more groups with unequal variance, use Welch ANOVA and Games-Howell.
+5. For genotype by treatment or time designs, use a linear model or two-way ANOVA.
+6. For nested cell, axon, or image data, use a mixed-effects model or aggregate per animal.
+7. For counts or proportions, use a generalized linear model: logistic, Poisson, or negative binomial.
+8. Always report the effect size and confidence interval, not only the p-value.
 
-A compact “default” flow for your kind of data would be:
+A compact default flow for your data is:
 
 ```text
 Is the outcome continuous?
-    yes → are samples independent?
-        yes → 2 groups: Welch t-test
-             >2 groups: Welch ANOVA + Games-Howell
-             2+ factors: linear model / two-way ANOVA
-        no → paired t-test or mixed-effects model
+    yes: are samples independent?
+        yes: 2 groups use Welch's t-test
+             more than 2 groups use Welch ANOVA and Games-Howell
+             2 or more factors use a linear model or two-way ANOVA
+        no: paired t-test or mixed-effects model
 
-Is the outcome count/proportion?
-    count → negative binomial or Poisson model
-    proportion → logistic or beta-binomial model
+Is the outcome count or proportion?
+    count: negative binomial or Poisson model
+    proportion: logistic or beta-binomial model
 
-Are cells/images/axons nested inside animals?
-    yes → aggregate per animal or use mixed-effects model
+Are cells, images, or axons nested inside animals?
+    yes: aggregate per animal or use a mixed-effects model
 
 Are many tests being done?
-    yes → correct p-values, usually FDR or Holm
+    yes: correct p-values, usually a false discovery rate or Holm correction
 ```
