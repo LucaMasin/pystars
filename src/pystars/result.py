@@ -125,8 +125,9 @@ class TestResult:
             Multiline text containing the test name, statistic, p-value,
             correction information, effect sizes, assumption verdicts, and
             post-hoc names when those fields are present. P-values below
-            ``1e-4`` are displayed as ``<0.0001``. Assumption verdicts use
-            ``0.05`` as their display threshold.
+            ``1e-4`` are displayed as ``<0.0001``. Assumption verdicts use the
+            stored ``passed`` value, or fall back to comparing ``p`` with
+            ``alpha`` at ``0.05`` when the stored verdict is absent.
 
         Examples
         --------
@@ -154,7 +155,7 @@ class TestResult:
             for name, sub in self.assumptions.items():
                 method = sub.get("method", "")
                 p = sub.get("p")
-                verdict = "not rejected" if (p is not None and p > 0.05) else "rejected"
+                verdict = self._assumption_verdict(sub)
                 p_str = self._fmt_p(p) if p is not None else "N/A"
                 lines.append(f"  {name.replace('_', ' ')} ({method}): p={p_str} ({verdict})")
         if self.posthoc is not None:
@@ -211,7 +212,7 @@ class TestResult:
             assump.add_column("Verdict")
             for name, sub in self.assumptions.items():
                 p = sub.get("p")
-                verdict = "not rejected" if (p is not None and p > 0.05) else "rejected"
+                verdict = self._assumption_verdict(sub)
                 assump.add_row(
                     name.replace("_", " "),
                     str(sub.get("method", "")),
@@ -251,6 +252,15 @@ class TestResult:
     # ------------------------------------------------------------------ helpers
     def _fmt_statistic(self) -> str:
         return self._fmt_num(self.statistic)
+
+    @staticmethod
+    def _assumption_verdict(sub: dict[str, Any]) -> str:
+        passed = sub.get("passed")
+        if passed is None:
+            p = sub.get("p")
+            alpha = float(sub.get("alpha", 0.05))
+            passed = p is not None and p > alpha
+        return "not rejected" if passed else "rejected"
 
     @staticmethod
     def _fmt_num(x: Any) -> str:

@@ -32,6 +32,7 @@ def _check_normality(
                 "statistic": float("nan"),
                 "p": 0.0,
                 "passed": False,
+                "alpha": alpha,
                 "per_group": None,
             }
         w, p = stats.shapiro(diffs)
@@ -40,6 +41,7 @@ def _check_normality(
             "statistic": float(w),
             "p": float(p),
             "passed": bool(p > alpha),
+            "alpha": alpha,
             "per_group": None,
         }
 
@@ -51,6 +53,7 @@ def _check_normality(
             "statistic": float("nan"),
             "p": 0.0,
             "passed": False,
+            "alpha": alpha,
             "per_group": _per_group_table(data),
         }
 
@@ -66,6 +69,7 @@ def _check_normality(
         "statistic": float(worst["W"]),
         "p": min_p,
         "passed": bool(min_p > alpha),
+        "alpha": alpha,
         "per_group": per_group,
     }
 
@@ -81,6 +85,7 @@ def _check_equal_variance(data: LongData, *, alpha: float = 0.05) -> dict[str, A
         "statistic": float(statistic),
         "p": float(p),
         "passed": bool(p > alpha),
+        "alpha": alpha,
     }
 
 

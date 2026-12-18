@@ -125,6 +125,8 @@ def _assumption_dict(result: dict) -> dict:
         "method": result["method"],
         "statistic": result["statistic"],
         "p": result["p"],
+        "passed": bool(result["passed"]),
+        "alpha": float(result.get("alpha", 0.05)),
     }
 
 

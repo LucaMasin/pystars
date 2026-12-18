@@ -265,6 +265,25 @@ class TestAssumptionsAttached:
         assert "p" in result.assumptions["normality"]
         assert "p" in result.assumptions["equal_variance"]
 
+    def test_assumptions_store_alpha_and_passed(self, two_normal_equal_var):
+        result = test(two_normal_equal_var, value="value", group="group", alpha=0.01)
+        assert result.assumptions is not None
+        for name in ["normality", "equal_variance"]:
+            sub = result.assumptions[name]
+            assert sub["alpha"] == pytest.approx(0.01)
+            assert isinstance(sub["passed"], bool)
+
+    def test_assumptions_flatten_to_dataframe_columns(self, two_normal_equal_var):
+        result = test(two_normal_equal_var, value="value", group="group", alpha=0.01)
+        table = result.to_dataframe()
+        assert table.loc[0, "normality_alpha"] == pytest.approx(0.01)
+        assert bool(table.loc[0, "normality_passed"]) is result.assumptions["normality"]["passed"]
+        assert table.loc[0, "equal_variance_alpha"] == pytest.approx(0.01)
+        assert (
+            bool(table.loc[0, "equal_variance_passed"])
+            is result.assumptions["equal_variance"]["passed"]
+        )
+
 
 class TestWideFormat:
     def test_wide_two_groups(self):
