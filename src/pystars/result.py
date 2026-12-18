@@ -235,16 +235,16 @@ class TestResult:
     def show(self, console: Console | None = None) -> None:
         """Render this result to a Rich console.
 
-            Parameters
-            ----------
-            console:
-                Rich console to render to. If ``None`` (default), create a console
-                that writes to standard output.
+        Parameters
+        ----------
+        console:
+            Rich console to render to. If ``None`` (default), create a console
+            that writes to standard output.
 
-            Returns
-            -------
-            None
-                The result is rendered as a side effect; nothing is returned.
+        Returns
+        -------
+        None
+            The result is rendered as a side effect; nothing is returned.
 
         Examples
         --------
