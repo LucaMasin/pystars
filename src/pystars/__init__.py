@@ -14,8 +14,11 @@ from pystars.tests_continuous import (
     ttest,
     wilcoxon,
 )
+from pystars.versions import __version__, show_versions
 
 __all__ = [
+    "__version__",
+    "show_versions",
     "TestResult",
     "to_dataframe",
     "adjust_pvalues",
