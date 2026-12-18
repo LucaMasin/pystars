@@ -157,22 +157,25 @@ def _normalize_wide(
         raise ValueError(f"group column(s) {missing!r} not found in dataframe.")
 
     subject_col = "subject"
-    id_cols: list[str] = []
+    n = len(df)
     if subject_index is not None:
         if subject_index not in df.columns:
             raise ValueError(f"subject column {subject_index!r} not found in dataframe.")
-        id_cols = [subject_index]
-
-    melted = df.melt(
-        id_vars=id_cols,
-        value_vars=groups,
-        var_name="group",
-        value_name="value",
-    )
-    if id_cols:
-        melted = melted.rename(columns={subject_index: "subject"})
+        subjects = df[subject_index].reset_index(drop=True)
     else:
-        melted["subject"] = melted.index.astype(str)
+        subjects = pd.Series(df.index.astype(str), index=pd.RangeIndex(n))
+
+    frames = [
+        pd.DataFrame(
+            {
+                "value": df[g].reset_index(drop=True),
+                "group": [str(g)] * n,
+                "subject": subjects,
+            }
+        )
+        for g in groups
+    ]
+    melted = pd.concat(frames, ignore_index=True)
     melted["group"] = melted["group"].astype(str)
     melted = melted.loc[:, ["value", "group", "subject"]].reset_index(drop=True)
     return LongData(df=melted, group_cols=["group"], subject_col=subject_col, value_col="value")

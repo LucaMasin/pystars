@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from pystars.result import TestResult
 from pystars.tests_continuous import (
@@ -140,6 +141,18 @@ class TestTTest:
         df = pd.DataFrame({"wt": [1.0, 2.0, 3.0, 4.0], "mut": [5.0, 6.0, 7.0, 8.0]})
         result = ttest(df, format="wide", groups=["wt", "mut"])
         assert result.p_value < 0.05
+
+    def test_wide_paired_without_subject_index_matches_scipy(self):
+        df = pd.DataFrame(
+            {
+                "alpha": [10.0, 12.0, 14.0, 16.0, 18.0],
+                "beta": [11.0, 15.0, 13.0, 20.0, 21.0],
+            }
+        )
+        result = ttest(df, format="wide", groups=["alpha", "beta"], paired=True)
+        expected = stats.ttest_rel(df["alpha"], df["beta"])
+        assert result.statistic == pytest.approx(expected.statistic)
+        assert result.p_value == pytest.approx(expected.pvalue)
 
 
 class TestMannWhitney:

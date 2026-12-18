@@ -1,9 +1,10 @@
 """Tests for pystars.data: long/wide normalization and validation."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from pystars.data import LongData, normalize_data
+from pystars.data import LongData, normalize_data, paired_differences
 
 
 class TestLongFormat:
@@ -74,6 +75,18 @@ class TestWideFormat:
         result = normalize_data(df, format="wide", groups=["wt", "mut"], subject_index="animal")
         assert result.subject_col == "subject"
         assert set(result.df["subject"].unique()) == {"a1", "a2"}
+
+    def test_wide_paired_differences_pair_rows_by_original_index(self):
+        df = pd.DataFrame(
+            {"pre": [10.0, 20.0, 30.0], "post": [12.0, 18.0, 31.0]},
+            index=["m1", "m2", "m3"],
+        )
+        result = normalize_data(df, format="wide", groups=["pre", "post"])
+        assert result.df["subject"].unique().tolist() == ["m1", "m2", "m3"]
+        np.testing.assert_allclose(
+            paired_differences(result),
+            (df["post"] - df["pre"]).to_numpy(),
+        )
 
     def test_wide_missing_group_column_raises(self):
         df = pd.DataFrame({"wt": [1.0, 2.0]})
