@@ -227,4 +227,4 @@ def n_per_group(data: LongData) -> dict[str, int]:
     dict[str, int]
         Mapping from each canonical group label to its number of rows.
     """
-    return data.df.groupby("group")["value"].size().to_dict()
+    return data.df.groupby("group", sort=False)["value"].size().to_dict()

@@ -44,7 +44,7 @@ def _check_normality(
         }
 
     # Independent: test per group.
-    sizes = data.df.groupby("group")["value"].size()
+    sizes = data.df.groupby("group", sort=False)["value"].size()
     if (sizes < SMALL_N).any():
         return {
             "method": "shapiro",
@@ -55,7 +55,7 @@ def _check_normality(
         }
 
     rows = []
-    for grp, sub in data.df.groupby("group"):
+    for grp, sub in data.df.groupby("group", sort=False):
         w, p = stats.shapiro(sub["value"].to_numpy())
         rows.append({"group": grp, "W": float(w), "p": float(p), "normal": bool(p > alpha)})
     per_group = pd.DataFrame(rows)
@@ -72,7 +72,7 @@ def _check_normality(
 
 def _check_equal_variance(data: LongData, *, alpha: float = 0.05) -> dict[str, Any]:
     """Run Levene's test for equal variance (median-centered, robust to non-normality)."""
-    groups = [g["value"].to_numpy() for _, g in data.df.groupby("group")]
+    groups = [g["value"].to_numpy() for _, g in data.df.groupby("group", sort=False)]
     if len(groups) < 2:
         raise ValueError("equal variance test requires at least 2 groups.")
     statistic, p = stats.levene(*groups, center="median")
@@ -86,7 +86,7 @@ def _check_equal_variance(data: LongData, *, alpha: float = 0.05) -> dict[str, A
 
 def _per_group_table(data: LongData) -> pd.DataFrame:
     rows = []
-    for grp, _sub in data.df.groupby("group"):
+    for grp, _sub in data.df.groupby("group", sort=False):
         rows.append(
             {
                 "group": grp,

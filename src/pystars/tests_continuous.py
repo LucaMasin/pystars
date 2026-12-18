@@ -13,8 +13,10 @@ from pystars.result import TestResult
 
 
 def _groups_as_arrays(data: LongData) -> list[tuple[str, np.ndarray]]:
-    """Return [(label, values), ...] for each group in the data."""
-    return [(str(label), grp["value"].to_numpy()) for label, grp in data.df.groupby("group")]
+    """Return [(label, values), ...] for each group in first-seen order."""
+    return [
+        (str(label), grp["value"].to_numpy()) for label, grp in data.df.groupby("group", sort=False)
+    ]
 
 
 def _require_n_groups(data: LongData, n: int, test_name: str) -> list[tuple[str, np.ndarray]]:
@@ -35,7 +37,9 @@ def _paired_pivot(data: LongData) -> pd.DataFrame:
     """Pivot paired data to wide form (subjects × groups), dropping missing."""
     if data.subject_col is None:
         raise ValueError("paired tests require a subject column.")
-    pivot = data.df.pivot(index="subject", columns="group", values="value").dropna()
+    group_order = data.df["group"].drop_duplicates().tolist()
+    pivot = data.df.pivot(index="subject", columns="group", values="value")
+    pivot = pivot.loc[:, [g for g in group_order if g in pivot.columns]].dropna()
     if pivot.shape[1] != 2:
         raise ValueError(f"paired tests require exactly 2 groups, got {pivot.shape[1]}.")
     return pivot
@@ -121,18 +125,21 @@ def ttest(
     if paired:
         pivot = _paired_pivot(data)
         g1, g2 = pivot.columns[0], pivot.columns[1]
-        pg_res = pg.ttest(pivot[g1], pivot[g2], paired=True)
+        x, y = pivot[g1], pivot[g2]
+        pg_res = pg.ttest(x, y, paired=True)
+        cohen_d = float(pg.compute_effsize(x, y, paired=True, eftype="cohen"))
         test_name = "Paired t-test"
     else:
         groups_arr = _require_n_groups(data, 2, "t-test")
         x, y = groups_arr[0][1], groups_arr[1][1]
         pg_res = pg.ttest(x, y, paired=False, correction=bool(welch))  # type: ignore[reportArgumentType]
+        cohen_d = float(pg.compute_effsize(x, y, paired=False, eftype="cohen"))
         test_name = "Welch's t-test" if welch else "Student's t-test"
 
     row = pg_res.iloc[0]
     ci95 = row["CI95"]
     effect_size: dict[str, Any] = {
-        "cohen_d": float(row["cohen_d"]),
+        "cohen_d": cohen_d,
         "CI95%": [float(ci95[0]), float(ci95[1])],
     }
     return TestResult(

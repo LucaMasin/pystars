@@ -103,6 +103,17 @@ class TestNormalityInternal:
         result = _check_normality(data)
         assert result["passed"] is False
 
+    def test_per_group_table_preserves_first_seen_order(self):
+        df = pd.DataFrame(
+            {
+                "group": ["zeta"] * 5 + ["alpha"] * 5,
+                "length": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+            }
+        )
+        data = normalize_data(df, value="length", group="group")
+        result = _check_normality(data)
+        assert result["per_group"]["group"].tolist() == ["zeta", "alpha"]
+
 
 class TestEqualVarianceInternal:
     def test_equal_var_not_rejected(self, normal_long):

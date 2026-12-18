@@ -154,6 +154,72 @@ class TestTTest:
         assert result.statistic == pytest.approx(expected.statistic)
         assert result.p_value == pytest.approx(expected.pvalue)
 
+    def test_wide_paired_group_order_matches_scipy(self):
+        df = pd.DataFrame(
+            {
+                "zpre": [10.0, 20.0, 30.0, 40.0],
+                "apost": [12.0, 18.0, 31.0, 50.0],
+            }
+        )
+        forward = ttest(df, format="wide", groups=["zpre", "apost"], paired=True)
+        reverse = ttest(df, format="wide", groups=["apost", "zpre"], paired=True)
+        expected_forward = stats.ttest_rel(df["zpre"], df["apost"])
+        expected_reverse = stats.ttest_rel(df["apost"], df["zpre"])
+        assert forward.statistic == pytest.approx(expected_forward.statistic)
+        assert reverse.statistic == pytest.approx(expected_reverse.statistic)
+        assert forward.p_value == pytest.approx(expected_forward.pvalue)
+        expected_d = (df["zpre"].mean() - df["apost"].mean()) / np.sqrt(
+            (df["zpre"].var(ddof=1) + df["apost"].var(ddof=1)) / 2
+        )
+        assert forward.effect_size["cohen_d"] == pytest.approx(expected_d)
+        assert reverse.effect_size["cohen_d"] == pytest.approx(-expected_d)
+
+    def test_long_paired_group_order_matches_scipy(self):
+        zpre = np.array([10.0, 20.0, 30.0, 40.0, 50.0])
+        apost = np.array([12.0, 18.0, 31.0, 50.0, 42.0])
+        df = pd.DataFrame(
+            {
+                "group": ["zpre"] * 5 + ["apost"] * 5,
+                "subject": [f"s{i}" for i in range(5)] * 2,
+                "length": np.concatenate([zpre, apost]),
+            }
+        )
+        result = ttest(df, value="length", group="group", subject="subject", paired=True)
+        expected = stats.ttest_rel(zpre, apost)
+        assert result.statistic == pytest.approx(expected.statistic)
+        assert result.p_value == pytest.approx(expected.pvalue)
+        expected_d = (zpre.mean() - apost.mean()) / np.sqrt(
+            (zpre.var(ddof=1) + apost.var(ddof=1)) / 2
+        )
+        assert result.effect_size["cohen_d"] == pytest.approx(expected_d)
+
+    @pytest.mark.parametrize("welch", [True, False])
+    def test_group_order_preserves_first_seen_direction(self, welch):
+        zeta = np.array([10.0, 12.0, 14.0, 16.0, 18.0])
+        alpha = np.array([20.0, 22.0, 24.0, 26.0, 28.0])
+        df = pd.DataFrame(
+            {
+                "group": ["zeta"] * 5 + ["alpha"] * 5,
+                "length": np.concatenate([zeta, alpha]),
+            }
+        )
+        result = ttest(df, value="length", group="group", welch=welch)
+        expected = stats.ttest_ind(zeta, alpha, equal_var=not welch)
+        assert result.statistic == pytest.approx(expected.statistic)
+        assert result.p_value == pytest.approx(expected.pvalue)
+        expected_d = (zeta.mean() - alpha.mean()) / np.sqrt(
+            ((len(zeta) - 1) * zeta.var(ddof=1) + (len(alpha) - 1) * alpha.var(ddof=1))
+            / (len(zeta) + len(alpha) - 2)
+        )
+        assert result.effect_size["cohen_d"] == pytest.approx(expected_d)
+
+        reversed_df = pd.concat([df.iloc[5:], df.iloc[:5]], ignore_index=True)
+        reversed_result = ttest(reversed_df, value="length", group="group", welch=welch)
+        expected_reversed = stats.ttest_ind(alpha, zeta, equal_var=not welch)
+        assert reversed_result.statistic == pytest.approx(expected_reversed.statistic)
+        assert reversed_result.p_value == pytest.approx(expected_reversed.pvalue)
+        assert reversed_result.effect_size["cohen_d"] == pytest.approx(-expected_d)
+
 
 class TestMannWhitney:
     def test_different_distributions_significant(self, two_groups_different):

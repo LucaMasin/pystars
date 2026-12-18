@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pystars.data import LongData, normalize_data, paired_differences
+from pystars.data import LongData, n_per_group, normalize_data, paired_differences
 
 
 class TestLongFormat:
@@ -75,6 +75,23 @@ class TestWideFormat:
         result = normalize_data(df, format="wide", groups=["wt", "mut"], subject_index="animal")
         assert result.subject_col == "subject"
         assert set(result.df["subject"].unique()) == {"a1", "a2"}
+
+    def test_n_per_group_preserves_first_seen_order(self):
+        df = pd.DataFrame(
+            {
+                "group": ["zeta", "zeta", "alpha", "alpha", "alpha"],
+                "length": [1.0, 2.0, 3.0, 4.0, 5.0],
+            }
+        )
+        data = normalize_data(df, value="length", group="group")
+        assert list(n_per_group(data)) == ["zeta", "alpha"]
+        assert n_per_group(data) == {"zeta": 2, "alpha": 3}
+
+    def test_paired_differences_follow_first_seen_group_order(self):
+        df = pd.DataFrame({"zpre": [1.0, 2.0], "apost": [5.0, 7.0]})
+        data = normalize_data(df, format="wide", groups=["zpre", "apost"])
+        assert data.df["group"].unique().tolist() == ["zpre", "apost"]
+        np.testing.assert_allclose(paired_differences(data), [4.0, 5.0])
 
     def test_wide_paired_differences_pair_rows_by_original_index(self):
         df = pd.DataFrame(
