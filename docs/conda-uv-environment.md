@@ -1,5 +1,10 @@
 # Conda environment managed with uv
 
+> Conda is optional. For most development, `uv sync` in the repository root
+> creates a `.venv` from `uv.lock` and is all you need. Use this guide only if
+> you want the environment inside Conda. To run analyses rather than develop
+> PyStars, see the [analysis environment](analysis-environment.md) page.
+
 This setup creates a Conda environment named `pystars` while letting uv install
 the exact dependency versions from `uv.lock`. The setup installs PyStars from
 the local checkout in editable mode, so source-code changes are available

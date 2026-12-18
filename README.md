@@ -9,8 +9,10 @@ export, often in a single call.
 ## Installation
 
 ```bash
-uv add pystars
+uv add git+https://github.com/LucaMasin/pystars --tag v0.1.0
 ```
+
+PyStars is not on PyPI; the `pystars` name there belongs to an unrelated project.
 
 ## Quick start
 
@@ -40,6 +42,8 @@ with the same `TestResult` return type.
 - [User guide](docs/user-guide.md) covers the dispatcher, direct tests, assumptions, post-hoc tests, data formats, export, and corrections.
 - [Plot annotation](docs/plotting.md) explains significance brackets and compact letters on Matplotlib axes.
 - [Test-selection flowchart](docs/flowchart.md) shows the logic the dispatcher follows.
+- [Analysis environment](docs/analysis-environment.md) sets up one shared, locked environment and records versions in notebooks.
+- [Changelog](CHANGELOG.md) lists what changed in each release.
 - [Examples](examples/) contains guided tutorials, including one on real data.
 
 In Jupyter, `pystars.test?` opens the help panel for any public function.

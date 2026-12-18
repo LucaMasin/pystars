@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to PyStars are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-18
+
+First tagged release. It covers the continuous-data tests.
+
+### Added
+
+- Student, Welch, and paired t-tests, Mann-Whitney U, Wilcoxon signed-rank,
+  one-way ANOVA, Welch ANOVA, Kruskal-Wallis, and two-way ANOVA.
+- Tukey, Games-Howell, and Dunn post-hoc tests.
+- Normality and equal-variance checks with a small-sample guard.
+- `pystars.test()`, a dispatcher that checks assumptions and picks the test.
+- Long and wide input, `TestResult` with dataframe export and rich printing.
+- Batch and pairwise multiple-comparison corrections.
+- `annotate_significance()` for brackets, stars, and compact letters on
+  Matplotlib axes.
+- `pystars.__version__` and `pystars.show_versions()` to record the PyStars
+  release, Git commit, and dependency versions of an analysis.
+
+### Fixed
+
+- The README no longer tells users to run `uv add pystars`, which installs an
+  unrelated package from PyPI. It now installs from GitHub.
+
+[Unreleased]: https://github.com/LucaMasin/pystars/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/LucaMasin/pystars/releases/tag/v0.1.0

@@ -23,7 +23,10 @@ layer doing one job. Most commits do not need to touch documentation.
     multiple-comparison corrections.
   - `docs/plotting.md` documents `annotate_significance` usage and options.
   - `docs/flowchart.md` contains the test-selection flowchart the dispatcher implements.
+  - `docs/analysis-environment.md` describes the shared per-machine environment
+    for running analyses and `show_versions()`.
   - `docs/conda-uv-environment.md` describes development environment setup.
+- `CHANGELOG.md` records user-visible changes per release.
 - `AGENTS.md` is internal guidance for contributors and agents: architecture,
   contracts, rules, roadmap.
 
@@ -54,6 +57,7 @@ src/pystars/
   result.py            # TestResult dataclass + to_dataframe/summary/__rich__
   dispatcher.py        # test() walks the flowchart
   plotting.py          # annotate_significance(ax, result, ...)
+  versions.py          # __version__ and show_versions() (PyStars commit + backend versions)
   __init__.py          # public re-exports
 tests/
   test_data.py
@@ -65,6 +69,7 @@ tests/
   test_plotting.py
   test_corrections.py
   test_docstrings.py
+  test_versions.py
 ```
 
 ### Data flow
@@ -216,6 +221,24 @@ Key contracts:
    file if the flowchart changed. Do not add the feature to `README.md`; see
    the Documentation section above.
 6. Run `uv run pytest`, `uv run ruff check .`, and `uv run ruff format .`.
+
+## Releases
+
+PyStars is installed from GitHub, not PyPI. The `pystars` name on PyPI belongs
+to an unrelated project, so never write `uv add pystars` in docs.
+
+- Add a line under `## [Unreleased]` in `CHANGELOG.md` for each user-visible
+  change (added, changed, fixed, removed). Refactors, tests, and tooling need no entry.
+- To release: set `version` in `pyproject.toml`, rename `[Unreleased]` to the new
+  version with the date, add a fresh empty `[Unreleased]`, update the compare
+  links at the bottom, and update the `--tag` in the README and
+  `docs/analysis-environment.md`. Commit, then tag and publish:
+  `git tag vX.Y.Z && git push origin main vX.Y.Z`, then `gh release create vX.Y.Z --notes-from-tag`
+  or paste the changelog section as the notes.
+- Use semantic versioning. While the version is below 1.0, a minor bump may
+  change behavior.
+- `__version__` reads the installed package metadata, so run `uv sync` after
+  bumping the version to refresh it in a development checkout.
 
 ## Roadmap
 
