@@ -294,3 +294,11 @@ class TestTwoWayAnova:
     def test_single_factor_raises(self, two_groups_different):
         with pytest.raises(ValueError, match="2 factor"):
             anova_twoway(two_groups_different, value="length", group="group")
+
+    def test_works_with_extra_value_column(self, twoway_data):
+        twoway_data = twoway_data.assign(value=[float(i) for i in range(len(twoway_data))])
+        result = anova_twoway(twoway_data, value="length", group=["genotype", "time"])
+        assert isinstance(result, TestResult)
+        assert result.p_value < 0.05
+        assert "genotype" in result.details["Source"].tolist()
+        assert "time" in result.details["Source"].tolist()

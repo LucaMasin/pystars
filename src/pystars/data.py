@@ -94,8 +94,9 @@ def normalize_data(
     Raises
     ------
     ValueError
-        If the requested format is invalid, a required column is missing, or no
-        rows remain after dropping missing values.
+        If the requested format is invalid, a required column is missing, a
+        factor column collides with a canonical column, or no rows remain after
+        dropping missing values.
 
     Examples
     --------
@@ -133,6 +134,24 @@ def _normalize_long(
             raise ValueError(f"subject column {subject!r} not found in dataframe.")
         subject_col = "subject"
 
+    # Reject factor names that collide with canonical columns we must keep.
+    for c in group_cols:
+        if c == "value":
+            raise ValueError(
+                "group column 'value' conflicts with the canonical value column. "
+                "Rename the factor column."
+            )
+        if c == "group" and len(group_cols) > 1:
+            raise ValueError(
+                "group column 'group' conflicts with the canonical group column. "
+                "Rename the factor column in this multi-factor design."
+            )
+        if c == "subject" and subject is not None:
+            raise ValueError(
+                "group column 'subject' conflicts with the canonical subject column. "
+                "Rename the factor column or pass a different subject column."
+            )
+
     work = df.reset_index(drop=True)
     mask = ~work[value].isna()
     for c in group_cols:
@@ -146,21 +165,19 @@ def _normalize_long(
             "Check the value, group, and subject columns for missing entries."
         )
 
-    out = kept.copy()
-    out = out.rename(columns={value: "value", **({subject: "subject"} if subject else {})})
-    # Build composite group label for multi-factor designs.
     if len(group_cols) > 1:
-        out["group"] = out[group_cols].astype(str).agg("::".join, axis=1)
+        group_labels = kept[group_cols].astype(str).agg("::".join, axis=1)
     else:
-        out["group"] = out[group_cols[0]].astype(str)
+        group_labels = kept[group_cols[0]].astype(str)
 
-    keep = ["value", "group"]
+    columns: dict[str, pd.Series] = {"value": kept[value], "group": group_labels}
     for c in group_cols:
-        if c not in keep:
-            keep.append(c)
-    if subject_col is not None and "subject" not in keep:
-        keep.append("subject")
-    out = out.loc[:, keep].reset_index(drop=True)
+        if c == "group" and len(group_cols) == 1:
+            continue
+        columns[c] = kept[c]
+    if subject is not None:
+        columns["subject"] = kept[subject]
+    out = pd.DataFrame(columns)
     return LongData(df=out, group_cols=group_cols, subject_col=subject_col, value_col="value")
 
 

@@ -207,6 +207,135 @@ class TestMissingValues:
             normalize_data(df, format="wide", groups=["pre", "post"], subject_index="animal")
 
 
+class TestColumnCollisions:
+    def test_unused_value_column_is_ignored(self):
+        df = pd.DataFrame(
+            {
+                "group": ["wt", "wt", "mut", "mut"],
+                "value": [100.0, 200.0, 300.0, 400.0],
+                "y": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        data = normalize_data(df, value="y", group="group")
+        assert data.df["value"].tolist() == [1.0, 2.0, 3.0, 4.0]
+        assert data.df["group"].tolist() == ["wt", "wt", "mut", "mut"]
+
+    def test_unused_subject_column_is_ignored(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre", "post"],
+                "subject": ["unused", "unused"],
+                "animal": ["s1", "s1"],
+                "length": [1.0, 2.0],
+            }
+        )
+        data = normalize_data(df, value="length", group="group", subject="animal")
+        assert data.df["subject"].tolist() == ["s1", "s1"]
+        assert data.df["value"].tolist() == [1.0, 2.0]
+
+    def test_group_column_named_value_raises_clear_error(self):
+        df = pd.DataFrame(
+            {
+                "value": ["ctrl", "ctrl", "trt", "trt"],
+                "length": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        with pytest.raises(ValueError, match="group column 'value' conflicts"):
+            normalize_data(df, value="length", group="value")
+
+    def test_group_column_named_subject_without_subject_param_works(self):
+        df = pd.DataFrame(
+            {
+                "subject": ["a", "a", "b", "b"],
+                "length": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        data = normalize_data(df, value="length", group="subject")
+        assert data.subject_col is None
+        assert data.df["group"].tolist() == ["a", "a", "b", "b"]
+
+    def test_group_column_named_subject_with_subject_param_raises(self):
+        df = pd.DataFrame(
+            {
+                "subject": ["a", "a", "b", "b"],
+                "animal": ["m1", "m2", "m3", "m4"],
+                "length": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        with pytest.raises(ValueError, match="conflicts"):
+            normalize_data(df, value="length", group="subject", subject="animal")
+
+    def test_subject_column_named_value_works(self):
+        df = pd.DataFrame(
+            {
+                "value": ["s1", "s1", "s2", "s2"],
+                "group": ["pre", "post", "pre", "post"],
+                "length": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        data = normalize_data(df, value="length", group="group", subject="value")
+        assert data.df["subject"].tolist() == ["s1", "s1", "s2", "s2"]
+        assert data.df["value"].tolist() == [1.0, 2.0, 3.0, 4.0]
+
+    def test_outcome_column_named_group_works(self):
+        df = pd.DataFrame(
+            {
+                "group": [1.0, 2.0, 3.0, 4.0],
+                "treatment": ["wt", "wt", "mut", "mut"],
+            }
+        )
+        data = normalize_data(df, value="group", group="treatment")
+        assert data.df["value"].tolist() == [1.0, 2.0, 3.0, 4.0]
+        assert data.df["group"].tolist() == ["wt", "wt", "mut", "mut"]
+
+    def test_multi_factor_keeps_factors_with_extra_value_column(self):
+        df = pd.DataFrame(
+            {
+                "genotype": ["wt", "wt", "mut", "mut"],
+                "time": ["0", "1", "0", "1"],
+                "value": [99.0, 98.0, 97.0, 96.0],
+                "length": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        data = normalize_data(df, value="length", group=["genotype", "time"])
+        assert data.group_cols == ["genotype", "time"]
+        assert data.df["value"].tolist() == [1.0, 2.0, 3.0, 4.0]
+        assert data.df["genotype"].tolist() == ["wt", "wt", "mut", "mut"]
+        assert data.df["time"].tolist() == ["0", "1", "0", "1"]
+        assert data.df["group"].tolist() == ["wt::0", "wt::1", "mut::0", "mut::1"]
+
+    def test_multi_factor_with_group_column_named_group_raises(self):
+        df = pd.DataFrame(
+            {
+                "group": ["wt", "wt", "mut", "mut"],
+                "time": ["0", "1", "0", "1"],
+                "length": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        with pytest.raises(ValueError, match="group column 'group' conflicts"):
+            normalize_data(df, value="length", group=["group", "time"])
+
+    def test_wide_ignores_unused_reserved_column_names(self):
+        df = pd.DataFrame(
+            {
+                "value": [100.0, 200.0],
+                "group": ["x", "x"],
+                "subject": ["q", "q"],
+                "wt": [1.0, 2.0],
+                "mut": [3.0, 4.0],
+            }
+        )
+        data = normalize_data(df, format="wide", groups=["wt", "mut"])
+        assert data.df["value"].tolist() == [1.0, 2.0, 3.0, 4.0]
+        assert data.df["group"].unique().tolist() == ["wt", "mut"]
+
+    def test_wide_group_column_named_value_works(self):
+        df = pd.DataFrame({"value": [1.0, 2.0], "mut": [3.0, 4.0]})
+        data = normalize_data(df, format="wide", groups=["value", "mut"])
+        assert data.df["value"].tolist() == [1.0, 2.0, 3.0, 4.0]
+        assert data.df["group"].unique().tolist() == ["value", "mut"]
+
+
 class TestValidation:
     def test_invalid_format_raises(self):
         df = pd.DataFrame({"group": ["wt"], "length": [1.0]})
