@@ -103,6 +103,24 @@ class TestNormalityInternal:
         result = _check_normality(data)
         assert result["passed"] is False
 
+    def test_reports_w_and_p_from_same_group(self):
+        """Statistic and p-value must come from the group with the smallest p."""
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 4 + ["b"] * 50,
+                "length": [1.0, 2.0, 3.0, 10.0, *np.arange(50.0)],
+            }
+        )
+        data = normalize_data(df, value="length", group="group")
+        result = _check_normality(data)
+        per_group = result["per_group"]
+        assert per_group is not None
+        worst = per_group.loc[per_group["p"].idxmin()]
+        # Precondition: the worst W and worst p come from different groups.
+        assert per_group["W"].idxmin() != per_group["p"].idxmin()
+        assert result["p"] == pytest.approx(worst["p"])
+        assert result["statistic"] == pytest.approx(worst["W"])
+
 
 class TestEqualVarianceInternal:
     def test_equal_var_not_rejected(self, normal_long):

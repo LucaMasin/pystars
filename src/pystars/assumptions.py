@@ -59,11 +59,11 @@ def _check_normality(
         w, p = stats.shapiro(sub["value"].to_numpy())
         rows.append({"group": grp, "W": float(w), "p": float(p), "normal": bool(p > alpha)})
     per_group = pd.DataFrame(rows)
-    min_p = float(per_group["p"].min().item())
-    min_w = float(per_group["W"].min().item())
+    worst = per_group.loc[per_group["p"].idxmin()]
+    min_p = float(worst["p"])
     return {
         "method": "shapiro",
-        "statistic": min_w,
+        "statistic": float(worst["W"]),
         "p": min_p,
         "passed": bool(min_p > alpha),
         "per_group": per_group,
