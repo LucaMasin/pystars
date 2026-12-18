@@ -480,10 +480,11 @@ def anova_twoway(
     """Perform a two-way (factorial) ANOVA.
 
     The ``group`` parameter must be a list of at least two factor column names.
-    The interaction term is reported as the main result when one is present;
-    if the backend does not produce an interaction row, the last non-residual
-    source is reported instead. The full ANOVA table, including all main
-    effects and interactions, is stored in ``result.details``.
+    With two factors, the reported result is the ``A * B`` interaction. With
+    three or more factors, it is the highest-order interaction, for example
+    ``A * B * C``. Pingouin computes three or more factors through its
+    statsmodels backend. The full ANOVA table, including all main effects and
+    interactions, is stored in ``result.details``.
 
     Parameters
     ----------
@@ -510,8 +511,9 @@ def anova_twoway(
     Raises
     ------
     ValueError
-        If the input schema is invalid or fewer than two factor columns are
-        supplied.
+        If the input schema is invalid, fewer than two factor columns are
+        supplied, or the ANOVA table has no row for the highest-order
+        interaction.
 
     Examples
     --------
@@ -521,22 +523,32 @@ def anova_twoway(
     >>> details = result.details
     """
     data = normalize_data(df, value=value, group=group, format=format)
-    if len(data.group_cols) < 2:
+    factor_cols = list(data.group_cols)
+    if len(factor_cols) < 2:
         raise ValueError(
-            f"two-way ANOVA requires at least 2 factor columns, got {len(data.group_cols)}."
+            f"two-way ANOVA requires at least 2 factor columns, got {len(factor_cols)}."
         )
 
-    pg_res = pg.anova(data=data.df, dv="value", between=data.group_cols, detailed=True)
-
-    # Report the interaction term as the main result, or the last non-residual source.
-    interaction = pg_res[pg_res["Source"].str.contains(" \\* ", regex=False)]
-    if not interaction.empty:
-        row = interaction.iloc[0]
-        source_name = str(row["Source"])
+    if len(factor_cols) >= 3:
+        safe_names = [f"__pystars_factor_{i}__" for i in range(len(factor_cols))]
+        renamed = data.df.rename(columns=dict(zip(factor_cols, safe_names, strict=True)))
+        pg_res = pg.anova(data=renamed, dv="value", between=safe_names, detailed=True)
+        sources = pg_res["Source"].astype(str)
+        for original, safe in zip(factor_cols, safe_names, strict=True):
+            sources = sources.str.replace(safe, str(original), regex=False)
+        pg_res = pg_res.copy()
+        pg_res["Source"] = sources
     else:
-        non_residual = pg_res[pg_res["Source"] != "Residual"]
-        row = non_residual.iloc[-1]
-        source_name = str(row["Source"])
+        pg_res = pg.anova(data=data.df, dv="value", between=factor_cols, detailed=True)
+
+    source_name = " * ".join(str(col) for col in factor_cols)
+    interaction = pg_res[pg_res["Source"].astype(str) == source_name]
+    if interaction.empty:
+        raise ValueError(
+            f"ANOVA table has no row for the highest-order interaction {source_name!r}."
+        )
+    row = interaction.iloc[0]
+    source_name = str(row["Source"])
 
     return TestResult(
         test_name=f"Two-way ANOVA ({source_name})",

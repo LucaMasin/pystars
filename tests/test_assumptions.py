@@ -1,5 +1,7 @@
 """Tests for pystars.assumptions: normality and equal-variance checks."""
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -103,6 +105,35 @@ class TestNormalityInternal:
         result = _check_normality(data)
         assert result["passed"] is False
 
+    def test_small_n_returns_nan_statistic_and_p_with_note(self):
+        df = pd.DataFrame({"group": ["wt"] * 2 + ["mut"] * 2, "length": [1.0, 2.0, 3.0, 4.0]})
+        data = normalize_data(df, value="length", group="group")
+        result = _check_normality(data)
+        assert math.isnan(result["statistic"])
+        assert math.isnan(result["p"])
+        assert result["passed"] is False
+        assert "skipped" in result["note"]
+        assert "n < 3" in result["note"]
+        assert result["per_group"] is not None
+        assert result["per_group"]["p"].isna().all()
+
+    def test_paired_small_n_returns_nan_statistic_and_p_with_note(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre", "post", "pre", "post"],
+                "subject": ["s1", "s1", "s2", "s2"],
+                "length": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        data = normalize_data(df, value="length", group="group", subject="subject")
+        result = _check_normality(data, paired=True)
+        assert math.isnan(result["statistic"])
+        assert math.isnan(result["p"])
+        assert result["passed"] is False
+        assert "skipped" in result["note"]
+        assert "n < 3" in result["note"]
+        assert result["per_group"] is None
+
     def test_per_group_table_preserves_first_seen_order(self):
         df = pd.DataFrame(
             {
@@ -113,6 +144,24 @@ class TestNormalityInternal:
         data = normalize_data(df, value="length", group="group")
         result = _check_normality(data)
         assert result["per_group"]["group"].tolist() == ["zeta", "alpha"]
+
+    def test_reports_w_and_p_from_same_group(self):
+        """Statistic and p-value must come from the group with the smallest p."""
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 4 + ["b"] * 50,
+                "length": [1.0, 2.0, 3.0, 10.0, *np.arange(50.0)],
+            }
+        )
+        data = normalize_data(df, value="length", group="group")
+        result = _check_normality(data)
+        per_group = result["per_group"]
+        assert per_group is not None
+        worst = per_group.loc[per_group["p"].idxmin()]
+        # Precondition: the worst W and worst p come from different groups.
+        assert per_group["W"].idxmin() != per_group["p"].idxmin()
+        assert result["p"] == pytest.approx(worst["p"])
+        assert result["statistic"] == pytest.approx(worst["W"])
 
 
 class TestEqualVarianceInternal:
@@ -157,3 +206,15 @@ class TestPublicAPI:
         assert result.extra is not None
         # With alpha=0.999 almost everything is rejected
         assert result.extra["alpha"] == 0.999
+
+    def test_check_normality_small_n_public_result(self):
+        df = pd.DataFrame({"group": ["wt"] * 2 + ["mut"] * 2, "length": [1.0, 2.0, 3.0, 4.0]})
+        result = check_normality(df, value="length", group="group")
+        assert math.isnan(result.statistic)
+        assert math.isnan(result.p_value)
+        assert result.extra is not None
+        assert result.extra["passed"] is False
+        assert "skipped" in result.extra["note"]
+        summary = result.summary()
+        assert "nan" not in summary.lower()
+        assert "N/A" in summary

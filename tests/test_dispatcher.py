@@ -1,5 +1,7 @@
 """Tests for pystars.dispatcher: auto-selection of tests based on the flowchart."""
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -290,6 +292,43 @@ class TestAssumptionsAttached:
         assert result.assumptions is not None
         assert "p" in result.assumptions["normality"]
         assert "p" in result.assumptions["equal_variance"]
+
+    def test_assumptions_store_alpha_and_passed(self, two_normal_equal_var):
+        result = test(two_normal_equal_var, value="value", group="group", alpha=0.01)
+        assert result.assumptions is not None
+        for name in ["normality", "equal_variance"]:
+            sub = result.assumptions[name]
+            assert sub["alpha"] == pytest.approx(0.01)
+            assert isinstance(sub["passed"], bool)
+
+    def test_assumptions_flatten_to_dataframe_columns(self, two_normal_equal_var):
+        result = test(two_normal_equal_var, value="value", group="group", alpha=0.01)
+        table = result.to_dataframe()
+        assert table.loc[0, "normality_alpha"] == pytest.approx(0.01)
+        assert bool(table.loc[0, "normality_passed"]) is result.assumptions["normality"]["passed"]
+        assert table.loc[0, "equal_variance_alpha"] == pytest.approx(0.01)
+        assert (
+            bool(table.loc[0, "equal_variance_passed"])
+            is result.assumptions["equal_variance"]["passed"]
+        )
+
+    def test_small_n_normality_skipped_display_and_export(self):
+        df = pd.DataFrame({"group": ["a", "a", "b", "b"], "value": [1.0, 2.0, 5.0, 6.0]})
+        result = test(df, value="value", group="group")
+        assert result.test_name == "Mann-Whitney U test"
+        assert result.assumptions is not None
+        norm = result.assumptions["normality"]
+        assert math.isnan(norm["statistic"])
+        assert math.isnan(norm["p"])
+        assert norm["passed"] is False
+        assert norm["note"] == "skipped: n < 3"
+        summary = result.summary()
+        assert "<0.0001" not in summary
+        assert "N/A (n<3)" in summary
+        assert "not assessed" in summary
+        table = result.to_dataframe()
+        assert pd.isna(table.loc[0, "normality_p"])
+        assert table.loc[0, "normality_note"] == "skipped: n < 3"
 
 
 class TestWideFormat:

@@ -115,6 +115,81 @@ class TestSummary:
         assert "normality" in s.lower()
         assert "equal variance" in s.lower()
 
+    def test_summary_uses_stored_passed_verdict(self):
+        result = TestResult(
+            test_name="Welch's t-test",
+            statistic=2.0,
+            p_value=0.03,
+            assumptions={
+                "normality": {
+                    "method": "shapiro",
+                    "statistic": 0.9,
+                    "p": 0.03,
+                    "passed": True,
+                    "alpha": 0.01,
+                }
+            },
+        )
+        assert "p=0.03 (not rejected)" in result.summary()
+
+    def test_summary_uses_stored_rejected_verdict(self):
+        result = TestResult(
+            test_name="Welch's t-test",
+            statistic=2.0,
+            p_value=0.2,
+            assumptions={
+                "equal_variance": {
+                    "method": "levene",
+                    "statistic": 2.0,
+                    "p": 0.2,
+                    "passed": False,
+                    "alpha": 0.5,
+                }
+            },
+        )
+        assert "p=0.2 (rejected)" in result.summary()
+
+    def test_summary_uses_assumption_alpha_fallback(self):
+        result = TestResult(
+            test_name="Welch's t-test",
+            statistic=2.0,
+            p_value=0.03,
+            assumptions={
+                "normality": {"method": "shapiro", "statistic": 0.9, "p": 0.03, "alpha": 0.01}
+            },
+        )
+        assert "p=0.03 (not rejected)" in result.summary()
+
+    def test_summary_falls_back_to_005_when_verdict_and_alpha_absent(self):
+        result = TestResult(
+            test_name="Welch's t-test",
+            statistic=2.0,
+            p_value=0.03,
+            assumptions={"normality": {"method": "shapiro", "statistic": 0.9, "p": 0.03}},
+        )
+        assert "p=0.03 (rejected)" in result.summary()
+
+    def test_summary_displays_skipped_small_n_normality(self):
+        result = TestResult(
+            test_name="Mann-Whitney U test",
+            statistic=3.0,
+            p_value=0.2,
+            assumptions={
+                "normality": {
+                    "method": "shapiro",
+                    "statistic": float("nan"),
+                    "p": float("nan"),
+                    "passed": False,
+                    "alpha": 0.05,
+                    "note": "skipped: n < 3",
+                }
+            },
+        )
+        summary = result.summary()
+        assert "N/A (n<3)" in summary
+        assert "not assessed" in summary
+        assert "rejected" not in summary
+
     def test_summary_contains_posthoc(self):
         s = make_result_with_posthoc().summary()
         assert "tukey" in s.lower()
@@ -132,3 +207,44 @@ class TestRichOutput:
         result = make_simple_result()
         renderable = result.__rich__()
         assert renderable is not None
+
+    def test_rich_uses_stored_passed_verdict(self):
+        result = TestResult(
+            test_name="Welch's t-test",
+            statistic=2.0,
+            p_value=0.03,
+            assumptions={
+                "normality": {
+                    "method": "shapiro",
+                    "statistic": 0.9,
+                    "p": 0.03,
+                    "passed": True,
+                    "alpha": 0.01,
+                }
+            },
+        )
+        buf = io.StringIO()
+        Console(file=buf, width=80).print(result)
+        assert "not rejected" in buf.getvalue()
+
+    def test_rich_displays_skipped_small_n_normality(self):
+        result = TestResult(
+            test_name="Mann-Whitney U test",
+            statistic=3.0,
+            p_value=0.2,
+            assumptions={
+                "normality": {
+                    "method": "shapiro",
+                    "statistic": float("nan"),
+                    "p": float("nan"),
+                    "passed": False,
+                    "alpha": 0.05,
+                    "note": "skipped: n < 3",
+                }
+            },
+        )
+        buf = io.StringIO()
+        Console(file=buf, width=120).print(result)
+        output = buf.getvalue()
+        assert "N/A (n<3)" in output
+        assert "not assessed" in output
