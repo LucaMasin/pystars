@@ -6,6 +6,7 @@ This repository contains a library that automates significance testing for commo
 
 - Use `uv` for project commands: `uv run ...`, not bare `python`, `pip`, or global tools. Load the `uv` skill for details.
 - Keep user-facing documentation current in proportion to the change. Routine changes usually need no documentation update. Behavior changes update the relevant `docs/` page, and `README.md` changes are rare; see Documentation below.
+- Clean up after parallel work. When you merge a worktree branch, remove the worktree (`git worktree remove <path>`) and delete the branch (`git branch -d <name>`) in the same step. Delete scratch files you created. Before you finish, run `git worktree list` and `git branch` and confirm only `main` remains.
 - Use test-driven development (TDD) for new features. Add a test in `tests/` before you implement a feature. We do not need to test every function, but each feature and edge case in the core logic needs a test. See the TDD section below.
 
 ## Documentation
