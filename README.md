@@ -4,7 +4,7 @@ Automated significance testing for biological and life-sciences data.
 
 PyStars takes a pandas dataframe, checks the assumptions, picks the right
 statistical test, and returns results you can print, annotate on plots, and
-export — often in a single call.
+export, often in a single call.
 
 ## Installation
 
@@ -37,10 +37,10 @@ with the same `TestResult` return type.
 
 ## Documentation
 
-- [User guide](docs/user-guide.md) — dispatcher, direct tests, assumptions, post-hoc, data formats, export, corrections.
-- [Plot annotation](docs/plotting.md) — significance brackets and compact letters on Matplotlib axes.
-- [Test-selection flowchart](docs/flowchart.md) — the logic the dispatcher follows.
-- [Examples](examples/) — guided tutorials, including one on real data.
+- [User guide](docs/user-guide.md) covers the dispatcher, direct tests, assumptions, post-hoc tests, data formats, export, and corrections.
+- [Plot annotation](docs/plotting.md) explains significance brackets and compact letters on Matplotlib axes.
+- [Test-selection flowchart](docs/flowchart.md) shows the logic the dispatcher follows.
+- [Examples](examples/) contains guided tutorials, including one on real data.
 
 In Jupyter, `pystars.test?` opens the help panel for any public function.
 
@@ -52,4 +52,4 @@ setup.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

@@ -1,7 +1,7 @@
 # Conda environment managed with uv
 
 This setup creates a Conda environment named `pystars` while letting uv install
-the exact dependency versions from `uv.lock`. PyStars itself is installed from
+the exact dependency versions from `uv.lock`. The setup installs PyStars from
 the local checkout in editable mode, so source-code changes are available
 immediately without reinstalling the package.
 
@@ -43,9 +43,8 @@ export UV_LINK_MODE=copy
 uv sync --active
 ```
 
-Setting `VIRTUAL_ENV` is important. Without it, `uv sync --active` may create a
-separate `.venv` in the repository instead of installing into the Conda
-environment.
+Set `VIRTUAL_ENV` so `uv sync --active` installs into the Conda environment
+instead of creating a separate `.venv` in the repository.
 
 ## Verify the setup
 
@@ -56,7 +55,7 @@ python -c "import pathlib, sys, pystars; print(sys.executable); print(pathlib.Pa
 uv pip show pystars
 ```
 
-The Python executable should be inside the Conda environment. The PyStars
+Check that the Python executable is inside the Conda environment. The PyStars
 module path should resolve into this checkout, and `uv pip show pystars` should
 report an editable project location pointing to the repository.
 

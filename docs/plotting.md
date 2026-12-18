@@ -2,19 +2,19 @@
 
 `pystars.annotate_significance(ax, result)` adds significance brackets
 (`*`, `**`, `***`, `****`, or `ns`) to an *existing* Matplotlib axes without
-re-plotting your data. It inspects only the artists the axes already shows
-(bars, points, error bars, dodged cells) and draws `Line2D` brackets and
-`Text` labels on top.
+re-plotting your data. It reads only the artists already on the axes (bars,
+points, error bars, and dodged cells) and draws `Line2D` brackets and `Text`
+labels on top.
 
 Matplotlib is a PyStars runtime dependency because this function operates on
-Matplotlib artists. Seaborn is intentionally optional: this function consumes
-the artists Seaborn has already drawn and never imports Seaborn itself.
+Matplotlib artists. Seaborn is optional. The function consumes the artists
+Seaborn has already drawn and never imports Seaborn itself.
 
 ## Two-group result
 
-For a direct two-group result (`TestResult` without a `pairwise` table),
-provide the two group names yourself — `TestResult` does not retain the
-group labels that fed the test:
+For a direct two-group result with no `pairwise` table, pass the two group
+names yourself. `TestResult` does not retain the group labels that fed the
+test:
 
 ```python
 import matplotlib.pyplot as plt
@@ -38,7 +38,7 @@ result = ps.test(df, value="value", group="treatment")
 ps.annotate_significance(ax, result)  # draws all significant brackets
 ```
 
-To draw every comparison (including non-significant ones), pass
+To draw every comparison, including non-significant ones, pass
 `comparisons="all"`. To draw exactly one pair, pass a sequence of
 two-tuples:
 
@@ -49,7 +49,7 @@ ps.annotate_significance(ax, result, comparisons="all")
 
 ## Dodged Seaborn hue plots
 
-Multi-factor PyStars results use composite labels like `"control::drug"`.
+Multi-factor PyStars results use composite labels such as `"control::drug"`.
 Map each composite to a `(x_category, hue_category)` tuple so the resolver
 targets a specific dodged cell on the plot:
 
@@ -68,11 +68,11 @@ ps.annotate_significance(
 )
 ```
 
-Scalar categories are anchored to their exact x-tick positions. Tuple mappings
-are anchored to the nominal center of the selected dodged cell. On layered
-raw-point and summary plots, summary markers and error bars determine the
-horizontal position, while all rendered data artists contribute to vertical
-clearance.
+The resolver anchors scalar categories to their exact x-tick positions. Tuple
+mappings resolve to the rendered geometry of the selected dodged cell, such as
+its bar, summary marker, or error bar. On layered raw-point and summary plots,
+summary markers and error bars determine the horizontal position, while all
+rendered data artists contribute to vertical clearance.
 
 ## Compact-letter display
 
@@ -102,17 +102,17 @@ ps.annotate_significance(
 )
 ```
 
-`y_offset` is a signed display-point value (1 point = 1/72 inch, scaled by the
-figure DPI). It shifts the entire bracket stack uniformly so spacing between
-overlapping brackets is preserved, and it also applies to compact-letter
-labels in `mode="letters"`. The visual direction ("up" / "down") is
-consistent on linear, log, and inverted axes because the offset is applied in
+`y_offset` is a signed display-point value, where 1 point is 1/72 inch scaled
+by the figure DPI. It shifts the entire bracket stack uniformly, preserves
+spacing between overlapping brackets, and also applies to compact-letter
+labels in `mode="letters"`. The visual direction ("up" or "down") stays
+consistent on linear, log, and inverted axes because the offset applies in
 display space.
 
 By default, p-values use four significant figures, with scientific notation
 below `1e-4`. Set `p_decimals=N` for fixed decimal places in `pvalue` and
 `value` modes; both render the number without a `p=` prefix. Values that would
-round to zero use a `<...` threshold instead. This option is ignored in
+round to zero use a `<...` threshold instead. PyStars ignores this option in
 `stars` and `letters` modes.
 
 The function returns the same `ax` you passed in, so calls chain with other

@@ -16,26 +16,26 @@ Detailed usage reference for PyStars. For a quick introduction, see the
 ## Auto-selecting dispatcher
 
 `pystars.test(...)` walks the decision flowchart described in
-[`flowchart.md`](flowchart.md). Based on the number of groups, pairing,
-normality, and equal-variance assumptions it selects and runs the appropriate
-test:
+[`flowchart.md`](flowchart.md). It selects and runs a test from the number of
+groups, pairing, normality, and equal-variance assumptions:
 
 | Data shape | Assumptions | Selected test |
 |---|---|---|
-| 2 groups, independent | normal + equal var | Student's t-test |
-| 2 groups, independent | normal + unequal var | Welch's t-test |
-| 2 groups, independent | non-normal / small n | Mann-Whitney U |
+| 2 groups, independent | normal and equal variance | Student's t-test |
+| 2 groups, independent | normal and unequal variance | Welch's t-test |
+| 2 groups, independent | non-normal or small n | Mann-Whitney U |
 | 2 groups, paired | normal differences | Paired t-test |
 | 2 groups, paired | non-normal differences | Wilcoxon signed-rank |
-| >2 groups, one factor | normal + equal var | One-way ANOVA + Tukey HSD |
-| >2 groups, one factor | normal + unequal var | Welch's ANOVA + Games-Howell |
-| >2 groups, one factor | non-normal | Kruskal-Wallis + Dunn's test |
-| >=2 factors | — | Two-way ANOVA (interaction reported) |
+| More than 2 groups, one factor | normal and equal variance | One-way ANOVA and Tukey HSD |
+| More than 2 groups, one factor | normal and unequal variance | Welch's ANOVA and Games-Howell |
+| More than 2 groups, one factor | non-normal | Kruskal-Wallis and Dunn's test |
+| 2 or more factors | Not applicable | Two-way ANOVA (reports the highest-order interaction) |
 
-Post-hoc tests are run automatically when an ANOVA is significant
+Post-hoc tests run automatically when the omnibus test is significant
 (`auto_posthoc=True`, the default). Set `auto_posthoc=False` to suppress them.
-`paired=True` supports two conditions only; more than two conditions raise a
-`ValueError` because repeated-measures designs are not supported yet.
+`paired=True` supports two conditions only. More than two conditions raise a
+`ValueError` because PyStars does not support repeated-measures designs with
+more than two conditions yet.
 
 ```python
 result = pystars.test(df, value="length", group="group", auto_posthoc=False)
@@ -43,7 +43,7 @@ result = pystars.test(df, value="length", group="group", auto_posthoc=False)
 
 ## Direct test functions
 
-Each test is also available directly with the same `TestResult` return type:
+Each test is also available directly and returns the same `TestResult` type:
 
 ```python
 pystars.ttest(df, value="length", group="group", welch=True)
@@ -58,10 +58,19 @@ pystars.anova_twoway(df, value="length", group=["genotype", "time"])
 
 ## Assumption checks
 
-Normality and equal-variance tests are exposed so you can check assumptions on
-their own. The dispatcher uses the same defaults: Shapiro-Wilk for normality
-(per group, or on paired differences) and Levene's test (median-centered) for
-equal variance, both at `alpha=0.05`.
+PyStars exposes normality and equal-variance tests so you can check assumptions
+directly. The dispatcher uses the same defaults. Shapiro-Wilk tests normality
+for each group or for paired differences, and the median-centered Levene test
+checks equal variance. Both use `alpha=0.05`.
+
+Each check returns a `TestResult` whose `extra` dict stores `passed` and
+`alpha`. When the dispatcher attaches assumptions to a result, each entry in
+`result.assumptions` stores `method`, `statistic`, `p`, `passed`, and `alpha`.
+
+When any group or the paired differences has fewer than 3 observations, PyStars
+skips the normality check. The result has a NaN statistic and p-value,
+`passed` is `False`, and a `note` (in `result.extra` or the assumption entry)
+records the skip.
 
 ```python
 pystars.check_normality(df, value="length", group="group")
@@ -79,8 +88,9 @@ pystars.posthoc_dunn(df, value="length", group="group", p_adjust="holm")
 
 ## Long and wide data formats
 
-PyStars accepts both long (tidy) and wide formats. The format is declared
-explicitly — PyStars never guesses the schema.
+PyStars accepts both long and wide data formats. You declare the format
+explicitly with `format="long"` or `format="wide"`; PyStars never guesses the
+schema.
 
 ```python
 # Long format (default): one row per observation
@@ -90,17 +100,31 @@ pystars.test(df, value="length", group="group", subject="animal", format="long")
 pystars.test(df, format="wide", groups=["wt", "mut"], subject_index="animal")
 ```
 
+For long format, `value` names the outcome column and `group` names one
+grouping column or a list of factor columns. For wide format, `groups` lists
+the value columns to melt into groups, and their order sets the group order.
+`subject_index` names the subject column. When you omit `subject_index`,
+PyStars uses the dataframe's original row index as the subject label, so
+paired wide data pairs rows by original row index.
+
+Group order is first-seen order for long input and the order given in
+`groups=` for wide input. PyStars drops rows with a missing value, group label,
+or subject before analysis, and raises a `ValueError` if no rows remain.
+
 ## Result export
 
-Every test returns a `TestResult` object that can be converted to a tidy
-one-row pandas dataframe (suitable both for inspection and as input for
-programmatic pipelines):
+Every test returns a `TestResult`. Call `result.to_dataframe()` to convert it
+to a tidy one-row pandas dataframe for inspection or programmatic pipelines:
 
 ```python
 result.to_dataframe()
 #   test            statistic  p_value  cohen_d  CI95%_0  CI95%_1  normality_p  equal_variance_p  posthoc
 # 0 Welch's t-test      2.45     0.025     0.80     0.20     1.40       0.453             0.121      NaN
 ```
+
+The table flattens each assumption dict, including its `passed` verdict and
+`alpha` threshold. A skipped small-sample normality check stores NaN in the
+p-value column and records the reason in a note column.
 
 Combine several results into one table:
 
@@ -111,7 +135,8 @@ pystars.to_dataframe([result1, result2, result3])
 ## Multiple-comparison corrections
 
 When you run many primary tests, correct their p-values with Holm, Bonferroni,
-Sidak, Benjamini-Hochberg FDR, or Benjamini-Yekutieli FDR:
+Sidak, Benjamini-Hochberg false discovery rate (FDR), or Benjamini-Yekutieli
+FDR:
 
 ```python
 results = [pystars.test(df, value=feature, group="group") for feature in features]
@@ -128,8 +153,8 @@ arbitrary pairwise comparison table with a p-value column.
 
 ## Rich printing
 
-`result.show()` renders a rich panel with the test summary, the assumptions
-checked (with verdicts), and the post-hoc pairwise table when present.
+`result.show()` renders a rich panel with the test summary, assumption
+verdicts, and the post-hoc pairwise table when present.
 
 ```python
 result.show()
