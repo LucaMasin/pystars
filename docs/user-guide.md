@@ -29,13 +29,20 @@ groups, pairing, normality, and equal-variance assumptions:
 | More than 2 groups, one factor | normal and equal variance | One-way ANOVA and Tukey HSD |
 | More than 2 groups, one factor | normal and unequal variance | Welch's ANOVA and Games-Howell |
 | More than 2 groups, one factor | non-normal | Kruskal-Wallis and Dunn's test |
-| 2 or more factors | Not applicable | Two-way ANOVA (reports the highest-order interaction) |
+| 2 or more factors | Not applicable | Two-way ANOVA (all terms reported, headline is the highest-order interaction) |
 
 Post-hoc tests run automatically when the omnibus test is significant
 (`auto_posthoc=True`, the default). Set `auto_posthoc=False` to suppress them.
 `paired=True` supports two conditions only. More than two conditions raise a
 `ValueError` because PyStars does not support repeated-measures designs with
 more than two conditions yet.
+
+For two or more factors, Tukey HSD runs on the factor combinations when any
+ANOVA term, a main effect or the interaction, has `p < alpha`. The result
+headline is the highest-order interaction. Every term is listed in the summary,
+in `result.extra["effects"]` (keys `source`, `F`, `p`, `np2`), and in
+`result.details`. `to_dataframe()` adds columns such as `effect_A_p` and
+`effect_A_B_p`.
 
 ```python
 result = pystars.test(df, value="length", group="group", auto_posthoc=False)
