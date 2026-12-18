@@ -116,6 +116,97 @@ class TestWideFormat:
             normalize_data(df, format="wide")
 
 
+class TestMissingValues:
+    def test_long_drops_nan_value_rows(self):
+        df = pd.DataFrame(
+            {
+                "group": ["wt", "wt", "mut", "mut", "mut"],
+                "length": [1.0, np.nan, 3.0, 4.0, 5.0],
+            }
+        )
+        data = normalize_data(df, value="length", group="group")
+        assert len(data.df) == 4
+        assert not data.df["value"].isna().any()
+        assert n_per_group(data) == {"wt": 1, "mut": 3}
+
+    def test_long_drops_nan_group_labels(self):
+        df = pd.DataFrame({"group": ["wt", np.nan, "mut"], "length": [1.0, 2.0, 3.0]})
+        data = normalize_data(df, value="length", group="group")
+        assert data.df["group"].tolist() == ["wt", "mut"]
+        assert "nan" not in data.df["group"].tolist()
+
+    def test_long_drops_nan_subject_rows(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre", "post", "pre", "post"],
+                "subject": ["s1", "s1", None, "s2"],
+                "length": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        data = normalize_data(df, value="length", group="group", subject="subject")
+        assert len(data.df) == 3
+        assert data.df["subject"].notna().all()
+
+    def test_multi_factor_drops_rows_with_missing_factor(self):
+        df = pd.DataFrame(
+            {
+                "genotype": ["wt", None, "mut"],
+                "time": ["0", "0", "1"],
+                "length": [1.0, 2.0, 3.0],
+            }
+        )
+        data = normalize_data(df, value="length", group=["genotype", "time"])
+        assert data.df["group"].tolist() == ["wt::0", "mut::1"]
+
+    def test_all_missing_rows_raise(self):
+        df = pd.DataFrame({"group": ["wt", "mut"], "length": [np.nan, np.nan]})
+        with pytest.raises(ValueError, match="no rows remain"):
+            normalize_data(df, value="length", group="group")
+
+    def test_wide_drops_nan_cells_and_pairs_complete_subjects(self):
+        df = pd.DataFrame(
+            {
+                "pre": [1.0, np.nan, 3.0, 4.0],
+                "post": [2.0, 5.0, 4.0, np.nan],
+            }
+        )
+        data = normalize_data(df, format="wide", groups=["pre", "post"])
+        assert len(data.df) == 6
+        assert not data.df["value"].isna().any()
+        np.testing.assert_allclose(paired_differences(data), [1.0, 1.0])
+
+    def test_wide_drops_nan_subject_index_rows(self):
+        df = pd.DataFrame(
+            {
+                "animal": ["a1", None, "a2"],
+                "pre": [1.0, 2.0, 3.0],
+                "post": [2.0, 3.0, 4.0],
+            }
+        )
+        data = normalize_data(df, format="wide", groups=["pre", "post"], subject_index="animal")
+        assert len(data.df) == 4
+        assert set(data.df["subject"].unique()) == {"a1", "a2"}
+
+    def test_wide_preserves_index_labels_after_dropping_nan(self):
+        df = pd.DataFrame(
+            {"pre": [1.0, np.nan, 3.0], "post": [2.0, np.nan, 5.0]},
+            index=["a", "b", "c"],
+        )
+        data = normalize_data(df, format="wide", groups=["pre", "post"])
+        assert data.df["subject"].unique().tolist() == ["a", "c"]
+
+    def test_wide_all_missing_raises(self):
+        df = pd.DataFrame(
+            {
+                "animal": [None, None],
+                "pre": [1.0, 2.0],
+                "post": [3.0, 4.0],
+            }
+        )
+        with pytest.raises(ValueError, match="no rows remain"):
+            normalize_data(df, format="wide", groups=["pre", "post"], subject_index="animal")
+
+
 class TestValidation:
     def test_invalid_format_raises(self):
         df = pd.DataFrame({"group": ["wt"], "length": [1.0]})

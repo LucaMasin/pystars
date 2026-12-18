@@ -85,10 +85,17 @@ def normalize_data(
         Canonical data with columns named ``value`` and ``group``, plus
         ``subject`` and the original factor columns when applicable.
 
+    Notes
+    -----
+    Rows with a missing value, a missing group label, or a missing subject are
+    dropped before the canonical frame is built. If no rows remain, a
+    ``ValueError`` is raised.
+
     Raises
     ------
     ValueError
-        If the requested format is invalid or a required column is missing.
+        If the requested format is invalid, a required column is missing, or no
+        rows remain after dropping missing values.
 
     Examples
     --------
@@ -126,7 +133,20 @@ def _normalize_long(
             raise ValueError(f"subject column {subject!r} not found in dataframe.")
         subject_col = "subject"
 
-    out = df.copy()
+    work = df.reset_index(drop=True)
+    mask = ~work[value].isna()
+    for c in group_cols:
+        mask &= ~work[c].isna()
+    if subject is not None:
+        mask &= ~work[subject].isna()
+    kept = work.loc[mask].reset_index(drop=True)
+    if kept.empty:
+        raise ValueError(
+            "no rows remain after dropping missing values. "
+            "Check the value, group, and subject columns for missing entries."
+        )
+
+    out = kept.copy()
     out = out.rename(columns={value: "value", **({subject: "subject"} if subject else {})})
     # Build composite group label for multi-factor designs.
     if len(group_cols) > 1:
@@ -157,25 +177,39 @@ def _normalize_wide(
         raise ValueError(f"group column(s) {missing!r} not found in dataframe.")
 
     subject_col = "subject"
-    n = len(df)
+    work = df.reset_index(drop=True)
     if subject_index is not None:
         if subject_index not in df.columns:
             raise ValueError(f"subject column {subject_index!r} not found in dataframe.")
-        subjects = df[subject_index].reset_index(drop=True)
+        subject_source = work[subject_index]
+        subjects_from_index = False
     else:
-        subjects = pd.Series(df.index.astype(str), index=pd.RangeIndex(n))
+        subject_source = pd.Series(df.index.to_list(), index=work.index)
+        subjects_from_index = True
 
-    frames = [
-        pd.DataFrame(
-            {
-                "value": df[g].reset_index(drop=True),
-                "group": [str(g)] * n,
-                "subject": subjects,
-            }
+    subject_valid = ~subject_source.isna()
+    frames = []
+    for g in groups:
+        group_mask = subject_valid & ~work[g].isna()
+        values = work.loc[group_mask, g].reset_index(drop=True)
+        subjects = subject_source.loc[group_mask].reset_index(drop=True)
+        if subjects_from_index:
+            subjects = subjects.astype(str)
+        frames.append(
+            pd.DataFrame(
+                {
+                    "value": values,
+                    "group": [str(g)] * len(values),
+                    "subject": subjects,
+                }
+            )
         )
-        for g in groups
-    ]
     melted = pd.concat(frames, ignore_index=True)
+    if melted.empty:
+        raise ValueError(
+            "no rows remain after dropping missing values. "
+            "Check the group columns and subject column for missing entries."
+        )
     melted["group"] = melted["group"].astype(str)
     melted = melted.loc[:, ["value", "group", "subject"]].reset_index(drop=True)
     return LongData(df=melted, group_cols=["group"], subject_col=subject_col, value_col="value")
