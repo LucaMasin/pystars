@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pingouin as pg
 
-from pystars.data import LongData, normalize_data
+from pystars.data import LongData, _validate_unique_subject_group, normalize_data
 from pystars.result import TestResult
 
 
@@ -37,6 +37,7 @@ def _paired_pivot(data: LongData) -> pd.DataFrame:
     """Pivot paired data to wide form (subjects × groups), dropping missing."""
     if data.subject_col is None:
         raise ValueError("paired tests require a subject column.")
+    _validate_unique_subject_group(data.df)
     group_order = data.df["group"].drop_duplicates().tolist()
     pivot = data.df.pivot(index="subject", columns="group", values="value")
     pivot = pivot.loc[:, [g for g in group_order if g in pivot.columns]].dropna()

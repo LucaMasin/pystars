@@ -89,14 +89,16 @@ def normalize_data(
     -----
     Rows with a missing value, a missing group label, or a missing subject are
     dropped before the canonical frame is built. If no rows remain, a
-    ``ValueError`` is raised.
+    ``ValueError`` is raised. The value column must be numeric, at least two
+    groups are required, and a subject can have at most one row per group.
 
     Raises
     ------
     ValueError
         If the requested format is invalid, a required column is missing, a
-        factor column collides with a canonical column, or no rows remain after
-        dropping missing values.
+        factor column collides with a canonical column, the value column is not
+        numeric, fewer than two groups remain, duplicate subject and group rows
+        are present, or no rows remain after dropping missing values.
 
     Examples
     --------
@@ -164,6 +166,7 @@ def _normalize_long(
             "no rows remain after dropping missing values. "
             "Check the value, group, and subject columns for missing entries."
         )
+    _require_numeric(kept[value], role="value column", name=value)
 
     if len(group_cols) > 1:
         group_labels = kept[group_cols].astype(str).agg("::".join, axis=1)
@@ -178,6 +181,7 @@ def _normalize_long(
     if subject is not None:
         columns["subject"] = kept[subject]
     out = pd.DataFrame(columns)
+    _validate_canonical(out, subject_col=subject_col)
     return LongData(df=out, group_cols=group_cols, subject_col=subject_col, value_col="value")
 
 
@@ -195,6 +199,8 @@ def _normalize_wide(
 
     subject_col = "subject"
     work = df.reset_index(drop=True)
+    for g in groups:
+        _require_numeric(work[g], role="group column", name=g)
     if subject_index is not None:
         if subject_index not in df.columns:
             raise ValueError(f"subject column {subject_index!r} not found in dataframe.")
@@ -229,7 +235,44 @@ def _normalize_wide(
         )
     melted["group"] = melted["group"].astype(str)
     melted = melted.loc[:, ["value", "group", "subject"]].reset_index(drop=True)
+    _validate_canonical(melted, subject_col=subject_col)
     return LongData(df=melted, group_cols=["group"], subject_col=subject_col, value_col="value")
+
+
+def _require_numeric(series: pd.Series, *, role: str, name: str) -> None:
+    if not pd.api.types.is_numeric_dtype(series.dtype):
+        raise ValueError(
+            f"{role} {name!r} must be numeric for continuous tests, got dtype {series.dtype}. "
+            "Convert the column with pandas.to_numeric before calling pystars."
+        )
+
+
+def _validate_unique_subject_group(df: pd.DataFrame) -> None:
+    duplicates = df.duplicated(subset=["subject", "group"], keep=False)
+    if duplicates.any():
+        row = df.loc[duplicates, ["subject", "group"]].iloc[0]
+        raise ValueError(
+            f"subject {row['subject']!r} appears more than once in group {row['group']!r}. "
+            "Each subject can have at most one row per group. "
+            "Remove or aggregate duplicate rows."
+        )
+
+
+def _validate_canonical(out: pd.DataFrame, *, subject_col: str | None) -> None:
+    n_groups = out["group"].nunique()
+    if n_groups < 2:
+        if n_groups == 1:
+            group_name = out["group"].iloc[0]
+            raise ValueError(
+                f"at least 2 groups are required, got 1 group {group_name!r}. "
+                "Provide observations from at least two groups."
+            )
+        raise ValueError(
+            "at least 2 groups are required, got 0 groups. "
+            "Provide observations from at least two groups."
+        )
+    if subject_col is not None:
+        _validate_unique_subject_group(out)
 
 
 def paired_differences(data: LongData) -> np.ndarray:
@@ -259,6 +302,7 @@ def paired_differences(data: LongData) -> np.ndarray:
     groups = data.df["group"].unique().tolist()
     if len(groups) != 2:
         raise ValueError(f"paired tests require exactly 2 groups, got {len(groups)}.")
+    _validate_unique_subject_group(data.df)
     pivot = data.df.pivot(index="subject", columns="group", values="value")
     pivot = pivot.dropna()
     g1, g2 = groups[0], groups[1]

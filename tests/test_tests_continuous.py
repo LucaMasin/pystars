@@ -128,6 +128,17 @@ class TestTTest:
         with pytest.raises(ValueError, match="subject"):
             ttest(two_groups_different, value="length", group="group", paired=True)
 
+    def test_paired_duplicate_subject_rows_raise_clear_error(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre", "pre", "post"],
+                "subject": ["s1", "s1", "s1"],
+                "length": [1.0, 2.0, 3.0],
+            }
+        )
+        with pytest.raises(ValueError, match="subject 's1'.*group 'pre'"):
+            ttest(df, value="length", group="group", subject="subject", paired=True)
+
     def test_more_than_two_groups_raises(self, three_groups_different):
         with pytest.raises(ValueError, match="2 groups"):
             ttest(three_groups_different, value="length", group="group")

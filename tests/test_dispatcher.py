@@ -205,6 +205,16 @@ class TestTwoGroupDispatch:
         result = test(df, value="value", group="group")
         assert result.test_name == "Mann-Whitney U test"
 
+    def test_single_group_raises_clear_error(self):
+        df = pd.DataFrame({"group": ["wt", "wt"], "value": [1.0, 2.0]})
+        with pytest.raises(ValueError, match="at least 2 groups"):
+            test(df, value="value", group="group")
+
+    def test_non_numeric_value_raises_clear_error(self):
+        df = pd.DataFrame({"group": ["wt", "mut"], "value": ["short", "long"]})
+        with pytest.raises(ValueError, match="value.*must be numeric"):
+            test(df, value="value", group="group")
+
 
 class TestManyGroupDispatch:
     def test_normal_equal_var_anova_tukey(self, three_normal_equal_var):

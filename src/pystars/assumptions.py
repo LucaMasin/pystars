@@ -74,7 +74,10 @@ def _check_equal_variance(data: LongData, *, alpha: float = 0.05) -> dict[str, A
     """Run Levene's test for equal variance (median-centered, robust to non-normality)."""
     groups = [g["value"].to_numpy() for _, g in data.df.groupby("group", sort=False)]
     if len(groups) < 2:
-        raise ValueError("equal variance test requires at least 2 groups.")
+        raise ValueError(
+            f"equal variance test requires at least 2 groups, got {len(groups)}. "
+            "Provide data with at least two groups."
+        )
     statistic, p = stats.levene(*groups, center="median")
     return {
         "method": "levene",

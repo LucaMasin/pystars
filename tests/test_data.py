@@ -346,3 +346,40 @@ class TestValidation:
         df = pd.DataFrame({"group": ["wt", "mut"], "length": [1.0, 2.0]})
         with pytest.raises(ValueError, match="subject"):
             normalize_data(df, value="length", group="group", subject="animal", format="long")
+
+    def test_single_group_raises_clear_error(self):
+        df = pd.DataFrame({"group": ["wt", "wt"], "length": [1.0, 2.0]})
+        with pytest.raises(ValueError, match="at least 2 groups"):
+            normalize_data(df, value="length", group="group")
+
+    def test_non_numeric_long_value_column_raises_clear_error(self):
+        df = pd.DataFrame({"group": ["wt", "mut"], "length": ["short", "long"]})
+        with pytest.raises(ValueError, match="length.*must be numeric"):
+            normalize_data(df, value="length", group="group")
+
+    def test_non_numeric_wide_group_column_raises_clear_error(self):
+        df = pd.DataFrame({"wt": ["short", "long"], "mut": [1.0, 2.0]})
+        with pytest.raises(ValueError, match="wt.*must be numeric"):
+            normalize_data(df, format="wide", groups=["wt", "mut"])
+
+    def test_duplicate_subject_group_rows_raise_clear_error(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre", "pre", "post"],
+                "subject": ["s1", "s1", "s1"],
+                "length": [1.0, 2.0, 3.0],
+            }
+        )
+        with pytest.raises(ValueError, match="subject 's1'.*group 'pre'"):
+            normalize_data(df, value="length", group="group", subject="subject")
+
+    def test_wide_duplicate_subject_index_rows_raise_clear_error(self):
+        df = pd.DataFrame(
+            {
+                "animal": ["a1", "a1"],
+                "pre": [1.0, 2.0],
+                "post": [3.0, 4.0],
+            }
+        )
+        with pytest.raises(ValueError, match="subject 'a1'"):
+            normalize_data(df, format="wide", groups=["pre", "post"], subject_index="animal")
