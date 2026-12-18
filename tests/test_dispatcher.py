@@ -252,6 +252,22 @@ class TestTwoWayDispatch:
         assert result.p_value < 0.05  # interaction should be significant
 
 
+class TestPairedManyGroups:
+    def test_paired_more_than_two_groups_raises(self):
+        subjects = [f"s{i}" for i in range(5)]
+        df = pd.DataFrame(
+            {
+                "group": ["t0"] * 5 + ["t1"] * 5 + ["t2"] * 5,
+                "subject": subjects * 3,
+                "value": list(range(15)),
+            }
+        )
+        with pytest.raises(
+            ValueError, match="repeated-measures designs with more than 2 conditions"
+        ):
+            test(df, value="value", group="group", subject="subject", paired=True)
+
+
 class TestAssumptionsAttached:
     def test_assumptions_dict_present(self, two_normal_equal_var):
         result = test(two_normal_equal_var, value="value", group="group")

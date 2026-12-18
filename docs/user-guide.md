@@ -34,6 +34,8 @@ test:
 
 Post-hoc tests are run automatically when an ANOVA is significant
 (`auto_posthoc=True`, the default). Set `auto_posthoc=False` to suppress them.
+`paired=True` supports two conditions only; more than two conditions raise a
+`ValueError` because repeated-measures designs are not supported yet.
 
 ```python
 result = pystars.test(df, value="length", group="group", auto_posthoc=False)

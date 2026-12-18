@@ -98,6 +98,9 @@ n_groups > 2:
 
 Post-hoc is gated on `p < alpha` and `auto_posthoc=True`.
 
+`paired=True` with more than 2 groups raises `ValueError`; repeated-measures
+designs with more than 2 conditions are not supported yet.
+
 ### Small-n guard
 
 `assumptions.SMALL_N = 3`. Any group with fewer than `SMALL_N` observations

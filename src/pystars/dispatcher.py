@@ -89,9 +89,10 @@ def test(
     Raises
     ------
     ValueError
-        If the input format or column names are invalid, or if the selected
-        test requires a subject column or a specific number of groups that the
-        data does not provide.
+        If the input format or column names are invalid, if the selected test
+        requires a subject column or a specific number of groups that the data
+        does not provide, or if ``paired=True`` is combined with more than two
+        groups.
 
     Examples
     --------
@@ -107,11 +108,18 @@ def test(
         subject_index=subject_index,
     )
 
+    n_groups = data.df["group"].nunique()
+    if paired and n_groups > 2:
+        raise ValueError(
+            f"paired=True with {n_groups} groups is not supported because "
+            "repeated-measures designs with more than 2 conditions are not supported yet. "
+            "Compare two conditions at a time or use a mixed-effects model."
+        )
+
     # Multi-factor design → two-way ANOVA.
     if len(data.group_cols) >= 2:
         return _dispatch_twoway(data, alpha=alpha, auto_posthoc=auto_posthoc)
 
-    n_groups = data.df["group"].nunique()
     if n_groups == 2:
         return _dispatch_two_groups(data, paired=paired, alpha=alpha)
     return _dispatch_many_groups(data, alpha=alpha, auto_posthoc=auto_posthoc)
