@@ -169,6 +169,27 @@ class TestSummary:
         )
         assert "p=0.03 (rejected)" in result.summary()
 
+    def test_summary_displays_skipped_small_n_normality(self):
+        result = TestResult(
+            test_name="Mann-Whitney U test",
+            statistic=3.0,
+            p_value=0.2,
+            assumptions={
+                "normality": {
+                    "method": "shapiro",
+                    "statistic": float("nan"),
+                    "p": float("nan"),
+                    "passed": False,
+                    "alpha": 0.05,
+                    "note": "skipped: n < 3",
+                }
+            },
+        )
+        summary = result.summary()
+        assert "N/A (n<3)" in summary
+        assert "not assessed" in summary
+        assert "rejected" not in summary
+
     def test_summary_contains_posthoc(self):
         s = make_result_with_posthoc().summary()
         assert "tukey" in s.lower()
@@ -205,3 +226,25 @@ class TestRichOutput:
         buf = io.StringIO()
         Console(file=buf, width=80).print(result)
         assert "not rejected" in buf.getvalue()
+
+    def test_rich_displays_skipped_small_n_normality(self):
+        result = TestResult(
+            test_name="Mann-Whitney U test",
+            statistic=3.0,
+            p_value=0.2,
+            assumptions={
+                "normality": {
+                    "method": "shapiro",
+                    "statistic": float("nan"),
+                    "p": float("nan"),
+                    "passed": False,
+                    "alpha": 0.05,
+                    "note": "skipped: n < 3",
+                }
+            },
+        )
+        buf = io.StringIO()
+        Console(file=buf, width=120).print(result)
+        output = buf.getvalue()
+        assert "N/A (n<3)" in output
+        assert "not assessed" in output

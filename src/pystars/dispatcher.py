@@ -121,13 +121,16 @@ def test(
 
 
 def _assumption_dict(result: dict) -> dict:
-    return {
+    out = {
         "method": result["method"],
         "statistic": result["statistic"],
         "p": result["p"],
         "passed": bool(result["passed"]),
         "alpha": float(result.get("alpha", 0.05)),
     }
+    if "note" in result:
+        out["note"] = result["note"]
+    return out
 
 
 def _dispatch_two_groups(data: LongData, *, paired: bool, alpha: float) -> TestResult:

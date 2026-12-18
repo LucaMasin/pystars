@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -133,10 +134,11 @@ class TestResult:
         --------
         >>> summary_text = result.summary()
         """
+        note = self.extra.get("note") if self.extra else None
         lines = [
             f"Test: {self.test_name}",
             f"Statistic: {self._fmt_statistic()}",
-            f"p-value: {self._fmt_p(self.p_value)}",
+            f"p-value: {self._p_string(self.p_value, note)}",
         ]
         if self.p_adjusted is not None:
             lines.append(
@@ -156,7 +158,7 @@ class TestResult:
                 method = sub.get("method", "")
                 p = sub.get("p")
                 verdict = self._assumption_verdict(sub)
-                p_str = self._fmt_p(p) if p is not None else "N/A"
+                p_str = self._p_string(p, sub.get("note"))
                 lines.append(f"  {name.replace('_', ' ')} ({method}): p={p_str} ({verdict})")
         if self.posthoc is not None:
             names = (
@@ -185,9 +187,10 @@ class TestResult:
         table = Table(show_header=True, header_style="bold", box=None, padding=(0, 1))
         table.add_column("Field", style="cyan")
         table.add_column("Value")
+        note = self.extra.get("note") if self.extra else None
         table.add_row("Test", self.test_name)
         table.add_row("Statistic", self._fmt_statistic())
-        table.add_row("p-value", self._fmt_p(self.p_value))
+        table.add_row("p-value", self._p_string(self.p_value, note))
         if self.p_adjusted is not None:
             table.add_row(
                 f"adjusted p-value ({self.p_adjust_method})",
@@ -216,7 +219,7 @@ class TestResult:
                 assump.add_row(
                     name.replace("_", " "),
                     str(sub.get("method", "")),
-                    self._fmt_p(p) if p is not None else "N/A",
+                    self._p_string(p, sub.get("note")),
                     verdict,
                 )
             renderables.append(assump)
@@ -254,23 +257,48 @@ class TestResult:
         return self._fmt_num(self.statistic)
 
     @staticmethod
+    def _is_nan(value: Any) -> bool:
+        try:
+            return math.isnan(float(value))
+        except (TypeError, ValueError):
+            return False
+
+    @staticmethod
     def _assumption_verdict(sub: dict[str, Any]) -> str:
+        p = sub.get("p")
+        if p is None or TestResult._is_nan(p):
+            return "not assessed"
         passed = sub.get("passed")
         if passed is None:
-            p = sub.get("p")
             alpha = float(sub.get("alpha", 0.05))
-            passed = p is not None and p > alpha
+            passed = p > alpha
         return "not rejected" if passed else "rejected"
+
+    @staticmethod
+    def _p_string(p: Any, note: Any = None) -> str:
+        if p is None:
+            return "N/A"
+        if TestResult._is_nan(p):
+            text = str(note or "")
+            if "n < 3" in text or "n<3" in text:
+                return "N/A (n<3)"
+            return "N/A"
+        return TestResult._fmt_p(p)
 
     @staticmethod
     def _fmt_num(x: Any) -> str:
         if isinstance(x, int):
             return str(x)
+        if TestResult._is_nan(x):
+            return "N/A"
         return f"{x:.4g}"
 
     @staticmethod
     def _fmt_p(p: float | None) -> str:
         if p is None:
+            return "N/A"
+        p = float(p)
+        if math.isnan(p):
             return "N/A"
         if p < 0.0001:
             return "<0.0001"
@@ -306,6 +334,8 @@ def _dataframe_to_rich_table(df: pd.DataFrame, *, title: str = "") -> Table:
 
 def _fmt_cell(v: Any) -> str:
     if isinstance(v, float):
+        if math.isnan(v):
+            return "N/A"
         return f"{v:.4g}"
     return str(v)
 

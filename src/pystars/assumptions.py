@@ -22,7 +22,8 @@ def _check_normality(
     a subject column and exactly 2 groups). Otherwise test each group
     independently and report the worst-case (minimum) p-value.
 
-    Samples smaller than ``SMALL_N`` are treated as non-normal.
+    Samples smaller than ``SMALL_N`` are skipped. The result has NaN statistic
+    and p-value, ``passed=False``, and a ``note`` key.
     """
     if paired:
         diffs = paired_differences(data)
@@ -30,9 +31,10 @@ def _check_normality(
             return {
                 "method": "shapiro",
                 "statistic": float("nan"),
-                "p": 0.0,
+                "p": float("nan"),
                 "passed": False,
                 "alpha": alpha,
+                "note": "skipped: n < 3",
                 "per_group": None,
             }
         w, p = stats.shapiro(diffs)
@@ -51,9 +53,10 @@ def _check_normality(
         return {
             "method": "shapiro",
             "statistic": float("nan"),
-            "p": 0.0,
+            "p": float("nan"),
             "passed": False,
             "alpha": alpha,
+            "note": "skipped: n < 3",
             "per_group": _per_group_table(data),
         }
 
@@ -124,7 +127,9 @@ def check_normality(
     and the smallest p-value is used for the returned result. For paired data,
     it is applied to the within-subject differences instead. Groups with fewer
     than :data:`SMALL_N` observations are treated as non-normal because the
-    normality check is unreliable at that sample size.
+    normality check is unreliable at that sample size. The normality check is
+    skipped for those samples: statistic and p-value are NaN, ``passed`` is
+    ``False``, and ``extra["note"]`` explains the skip.
 
     Parameters
     ----------
@@ -156,8 +161,10 @@ def check_normality(
     TestResult
         A result named ``"Shapiro-Wilk normality test"``. Its ``p_value`` is
         the minimum per-group p-value for independent data, or the p-value of
-        the paired differences. ``result.extra`` contains ``alpha``,
-        ``passed``, and ``per_group``; independent results also expose the
+        the paired differences. For samples below :data:`SMALL_N`, statistic
+        and p-value are NaN and ``result.extra`` includes a ``note`` that
+        records the skipped check. ``result.extra`` also contains ``alpha``,
+        ``passed``, and ``per_group``; independent results expose the
         per-group table through ``result.details``.
 
     Raises
@@ -182,12 +189,15 @@ def check_normality(
         subject_index=subject_index,
     )
     res = _check_normality(data, paired=paired, alpha=alpha)
+    extra = {"alpha": alpha, "per_group": res["per_group"], "passed": res["passed"]}
+    if "note" in res:
+        extra["note"] = res["note"]
     tr = TestResult(
         test_name="Shapiro-Wilk normality test",
         statistic=res["statistic"],
         p_value=res["p"],
         effect_size={},
-        extra={"alpha": alpha, "per_group": res["per_group"], "passed": res["passed"]},
+        extra=extra,
     )
     if res["per_group"] is not None:
         tr.details = res["per_group"]
