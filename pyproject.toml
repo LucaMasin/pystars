@@ -9,12 +9,14 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "matplotlib>=3.11.0",
-    "openpyxl>=3.1.5",
-    "pandas>=3.0.3",
-    "pingouin>=0.6.1",
-    "rich>=15.0.0",
-    "scikit-posthocs>=0.14.0",
+    "matplotlib>=3.7.0",
+    "numpy>=1.23.2",
+    "openpyxl>=3.1.0",
+    "pandas>=2.1.1",
+    "pingouin>=0.6.0",
+    "rich>=10.7.0",
+    "scikit-posthocs>=0.3.4",
+    "scipy>=1.9.3",
 ]
 
 [build-system]
