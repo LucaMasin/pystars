@@ -82,7 +82,10 @@ this canonical form, so tests never re-parse user input.
 
 Normalization drops rows whose value, group label, or subject is missing.
 Group order is first-seen order for long input and follows `groups=` for wide
-input. Wide input without `subject_index` pairs subjects by original row index.
+input. Wide input without `subject_index` pairs subjects by original row index;
+normalization allows repeated row indices there because independent tests
+ignore subjects, while paired pivot helpers validate subject uniqueness.
+Long-format `subject=` validation stays in normalization.
 
 ### Backend
 

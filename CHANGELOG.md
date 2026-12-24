@@ -23,6 +23,9 @@ All notable changes to PyStars are recorded here. The format follows
 - `test(..., paired=True)` with a list of factor columns now always raises a
   helpful `ValueError` instead of running an unpaired two-way ANOVA or
   reporting a repeated-measures error.
+- Independent tests, assumption checks, and post-hoc tests on wide data now
+  accept a repeated row index instead of rejecting it as duplicate subjects.
+  Paired tests on wide data still validate subject uniqueness.
 
 ## [0.1.0] - 2026-12-18
 
