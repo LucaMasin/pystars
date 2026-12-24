@@ -1019,6 +1019,105 @@ class TestSelectionFormattingLayout:
         assert before_heights == after_heights
 
 
+# ================================================== violin bodies and shading
+
+
+class TestViolinClearance:
+    def test_bracket_clears_violin_body(self):
+        sns = pytest.importorskip("seaborn")
+        rng = np.random.default_rng(0)
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 50 + ["b"] * 50,
+                "value": np.concatenate([rng.normal(0, 1, 50), rng.normal(1, 1, 50)]),
+            }
+        )
+        fig, ax = plt.subplots()
+        sns.violinplot(data=df, x="group", y="value", ax=ax)
+        ps.annotate_significance(ax, _direct_two_group_result(0.001), groups=("a", "b"))
+        fig.canvas.draw()
+        lines, _ = _annotation_artists(ax)
+        bracket_top = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        violin_top = max(
+            ax.transData.transform((0.0, path.vertices[:, 1].max()))[1]
+            for coll in ax.collections
+            if hasattr(coll, "get_paths")
+            for path in coll.get_paths()
+        )
+        assert bracket_top > violin_top
+
+    def test_bracket_clears_hue_violins(self):
+        sns = pytest.importorskip("seaborn")
+        rng = np.random.default_rng(1)
+        df = pd.DataFrame(
+            {
+                "x": ["a"] * 60 + ["b"] * 60,
+                "h": (["u", "v"] * 60)[:120],
+                "y": rng.normal(size=120),
+            }
+        )
+        fig, ax = plt.subplots()
+        sns.violinplot(data=df, x="x", y="y", hue="h", ax=ax)
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            groups=("a::u", "b::u"),
+            label_map={"a::u": ("a", "u"), "b::u": ("b", "u")},
+        )
+        fig.canvas.draw()
+        lines, _ = _annotation_artists(ax)
+        bracket_top = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        violin_top = max(
+            ax.transData.transform((0.0, path.vertices[:, 1].max()))[1]
+            for coll in ax.collections
+            if hasattr(coll, "get_paths")
+            for path in coll.get_paths()
+        )
+        assert bracket_top > violin_top
+
+    def test_bracket_clears_split_hue_violins(self):
+        sns = pytest.importorskip("seaborn")
+        rng = np.random.default_rng(2)
+        df = pd.DataFrame(
+            {
+                "x": ["a"] * 100 + ["b"] * 100,
+                "h": (["u", "v"] * 100)[:200],
+                "y": rng.normal(size=200),
+            }
+        )
+        fig, ax = plt.subplots()
+        sns.violinplot(data=df, x="x", y="y", hue="h", split=True, ax=ax)
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            groups=("a::u", "b::v"),
+            label_map={"a::u": ("a", "u"), "b::v": ("b", "v")},
+        )
+        fig.canvas.draw()
+        lines, _ = _annotation_artists(ax)
+        bracket_top = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        violin_top = max(
+            ax.transData.transform((0.0, path.vertices[:, 1].max()))[1]
+            for coll in ax.collections
+            if hasattr(coll, "get_paths")
+            for path in coll.get_paths()
+        )
+        assert bracket_top > violin_top
+
+    def test_reference_shading_does_not_define_clearance(self):
+        fig, ax = plt.subplots()
+        ax.bar(["a", "b"], [1.0, 2.0])
+        ax.axvspan(0.2, 0.8, color="0.8", alpha=0.3)
+        ax.axhspan(0.0, 10.0, color="0.6", alpha=0.2)
+        ax.fill_between(ax.get_xlim(), 0.0, 10.0, color="0.7", alpha=0.2)
+        ps.annotate_significance(ax, _direct_two_group_result(0.001), groups=("a", "b"))
+        fig.canvas.draw()
+        lines, _ = _annotation_artists(ax)
+        bracket_top = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        data_top = ax.transData.transform((0.0, 2.0))[1]
+        assert 0 < bracket_top - data_top < 25
+
+
 # ================================================== y-headroom and fitting
 
 
