@@ -12,6 +12,7 @@ import matplotlib as mpl
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
+from matplotlib.cbook import normalize_kwargs
 from matplotlib.collections import LineCollection, PathCollection, PolyCollection
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
@@ -27,20 +28,8 @@ _HEADROOM_MARGIN = 6.0
 _MIN_DATA_FRACTION = 0.4
 
 # Properties that move a bracket/label away from its computed geometry.
-_RESERVED_LINE_KWS = {"xdata", "ydata", "data", "transform", "x", "y"}
+_RESERVED_LINE_KWS = {"xdata", "ydata", "data", "transform", "x", "y", "gid"}
 _RESERVED_TEXT_KWS = {"x", "y", "s", "text", "transform", "data", "position", "gid"}
-_FORWARDED_LINE_KWS = {"color", "linewidth", "linestyle", "alpha", "marker", "zorder"}
-_FORWARDED_TEXT_KWS = {
-    "color",
-    "fontsize",
-    "fontweight",
-    "fontstyle",
-    "alpha",
-    "rotation",
-    "ha",
-    "va",
-    "zorder",
-}
 
 
 # ============================================================== data records
@@ -181,10 +170,12 @@ def annotate_significance(
         ``rcParams``.
     line_kws:
         Optional Matplotlib ``Line2D`` properties for brackets. Geometry and
-        transform properties are reserved and cannot be overridden.
+        transform properties are reserved, and invalid properties raise
+        ``ValueError`` before drawing.
     text_kws:
         Optional Matplotlib ``Text`` properties for labels. Position,
-        transform, geometry, and annotation ``gid`` properties are reserved.
+        transform, geometry, and annotation ``gid`` properties are reserved,
+        and invalid properties raise ``ValueError`` before drawing.
 
     Returns
     -------
@@ -355,6 +346,37 @@ def _validate_options(
     ):
         if value is not None and not isinstance(value, Mapping):
             raise ValueError(f"{name} must be a mapping when provided.")
+    if label_map is not None:
+        for key, target in label_map.items():
+            if not _is_hashable(target):
+                raise ValueError(
+                    f"label_map value for {key!r} is not hashable: {target!r}. "
+                    "Use a hashable scalar label or a (x_category, hue_category) tuple."
+                )
+    _validate_style_kws(line_kws, kind="line", reserved=_RESERVED_LINE_KWS)
+    _validate_style_kws(text_kws, kind="text", reserved=_RESERVED_TEXT_KWS)
+
+
+def _validate_style_kws(
+    user_kws: Mapping[str, Any] | None,
+    *,
+    kind: str,
+    reserved: set[str],
+) -> None:
+    if not user_kws:
+        return
+    for key in user_kws:
+        if key in reserved:
+            raise ValueError(f"{kind}_kws key {key!r} is reserved and cannot be set by the caller.")
+    try:
+        if kind == "line":
+            Line2D([], [], **user_kws)
+        else:
+            Text(0.0, 0.0, "", **user_kws)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(
+            f"{kind}_kws contains invalid Matplotlib {kind} properties: {exc}"
+        ) from exc
 
 
 # ============================================================== comparison extraction
@@ -382,7 +404,7 @@ def _extract_from_result(
     seen: set[frozenset[object]] = set()
     has_table = False
     ordinal = 0
-    visited: set[int] = set()
+    active: set[int] = {id(result)}
 
     def _add_from_table(table: pd.DataFrame, source: str) -> None:
         nonlocal ordinal, has_table
@@ -409,16 +431,20 @@ def _extract_from_result(
             ordinal += 1
 
     def _walk(node: Any, source: str) -> None:
-        if id(node) in visited:
-            raise ValueError("Cycle detected in TestResult.posthoc traversal.")
         if isinstance(node, TestResult):
-            visited.add(id(node))
-            if node.pairwise is not None and not isinstance(node.pairwise, pd.DataFrame):
-                raise ValueError("TestResult.pairwise must be a pandas DataFrame or None.")
-            if node.pairwise is not None:
-                _add_from_table(node.pairwise, source=node.test_name or source)
-            if node.posthoc is not None:
-                _walk(node.posthoc, source=node.test_name or source)
+            node_id = id(node)
+            if node_id in active:
+                raise ValueError("Cycle detected in TestResult.posthoc traversal.")
+            active.add(node_id)
+            try:
+                if node.pairwise is not None and not isinstance(node.pairwise, pd.DataFrame):
+                    raise ValueError("TestResult.pairwise must be a pandas DataFrame or None.")
+                if node.pairwise is not None:
+                    _add_from_table(node.pairwise, source=node.test_name or source)
+                if node.posthoc is not None:
+                    _walk(node.posthoc, source=node.test_name or source)
+            finally:
+                active.discard(node_id)
         elif isinstance(node, list):
             for item in node:
                 if not isinstance(item, TestResult):
@@ -599,24 +625,6 @@ def _resolve_visual_labels(
     if not selected:
         return []
     mapping = dict(label_map) if label_map is not None else {}
-
-    # If any label_map value is a tuple, every selected comparison must have
-    # both ends in the label_map; otherwise the resolver cannot produce
-    # consistent tuple targets for all brackets.
-    has_tuple_mapping = any(_classify_label(v) == "tuple" for v in mapping.values())
-    if has_tuple_mapping:
-        missing: list[tuple[object, object]] = []
-        for rec in selected:
-            if rec.left not in mapping or rec.right not in mapping:
-                missing.append((rec.left, rec.right))
-        if missing:
-            raise ValueError(
-                "label_map contains tuple entries but some selected "
-                "comparisons have no mapping. Either add the missing entries "
-                "to label_map, restrict comparisons to the mapped pairs, or "
-                "use only scalar label_map values. Missing: "
-                f"{missing!r}."
-            )
 
     # A deterministic label_map must not merge two distinct selected groups
     # onto the same visual target. Otherwise duplicate visual pairs can
@@ -1154,8 +1162,8 @@ def _collect_point_geometry(ax: Axes) -> list[_ArtistGeometry]:
                 raise ValueError(
                     "annotate_significance requires a uniform color per "
                     "PathCollection; found a multicolored point collection. "
-                    "Pass a label_map of (x, hue) tuples to target a single "
-                    "hue."
+                    "For seaborn hue plots pass dodge=True, or pass a "
+                    "label_map of (x, hue) tuples to target a single hue."
                 )
         finite_offsets = offsets_array[finite]
         xs = finite_offsets[:, 0]
@@ -1403,14 +1411,12 @@ def _draw_brackets(
         line_kws,
         color=color,
         kind="line",
-        valid=_FORWARDED_LINE_KWS,
         reserved=_RESERVED_LINE_KWS,
     )
     text_style = _merged_style(
         text_kws,
         color=color,
         kind="text",
-        valid=_FORWARDED_TEXT_KWS,
         reserved=_RESERVED_TEXT_KWS,
     )
 
@@ -1476,9 +1482,8 @@ def _draw_brackets(
             xs_data,
             ys_data,
             transform=ax.transData,
-            clip_on=False,
             gid=_ANNOTATION_GID,
-            **line_style,
+            **{"clip_on": False, **line_style},
         )
         line.set_zorder(max(line_style.get("zorder", 3.0), 3.0))
         line.set_in_layout(False)
@@ -1491,11 +1496,8 @@ def _draw_brackets(
             text_y_data,
             label_text,
             transform=ax.transData,
-            clip_on=False,
-            ha="center",
-            va="bottom",
             gid=_ANNOTATION_GID,
-            **text_style,
+            **{"clip_on": False, "ha": "center", "va": "bottom", **text_style},
         )
         text.set_zorder(max(text_style.get("zorder", 3.0), 3.0))
         text.set_in_layout(False)
@@ -1528,11 +1530,13 @@ def _format_pvalue(p: float, *, decimals: int | None = None) -> str:
 
 
 def _resolve_fontsize(mapping: Mapping[str, Any] | None, *, default: float) -> float:
-    if mapping and "fontsize" in mapping:
-        try:
-            return float(mapping["fontsize"])
-        except (TypeError, ValueError):
-            return default
+    if mapping:
+        for key in ("fontsize", "size"):
+            if key in mapping:
+                try:
+                    return float(mapping[key])
+                except (TypeError, ValueError):
+                    return default
     return default
 
 
@@ -1541,7 +1545,6 @@ def _merged_style(
     *,
     color: str | None,
     kind: str,
-    valid: set[str],
     reserved: set[str],
 ) -> dict[str, Any]:
     defaults: dict[str, Any] = (
@@ -1551,14 +1554,11 @@ def _merged_style(
     )
     if color is not None:
         defaults["color"] = color
+    _validate_style_kws(user_kws, kind=kind, reserved=reserved)
     merged = dict(defaults)
     if user_kws:
-        for key, val in user_kws.items():
-            if key in reserved:
-                raise ValueError(
-                    f"{kind}_kws key {key!r} is reserved and cannot be set by the caller."
-                )
-            merged[key] = val
+        target = Line2D if kind == "line" else Text
+        merged.update(normalize_kwargs(dict(user_kws), target))
     return merged
 
 
@@ -1591,9 +1591,7 @@ def _text_top_offset(
             0.0,
             label,
             transform=IdentityTransform(),
-            ha="center",
-            va="bottom",
-            **text_style,
+            **{"clip_on": False, "ha": "center", "va": "bottom", **text_style},
         )
         temp.set_figure(ax.figure)
         offsets.append(float(temp.get_window_extent(renderer).y1))
@@ -1907,7 +1905,6 @@ def _draw_compact_letters(
         text_kws,
         color=color,
         kind="text",
-        valid=_FORWARDED_TEXT_KWS,
         reserved=_RESERVED_TEXT_KWS,
     )
 
@@ -1968,11 +1965,8 @@ def _draw_compact_letters(
             text_y_data,
             letters,
             transform=ax.transData,
-            clip_on=False,
-            ha="center",
-            va="bottom",
             gid=_ANNOTATION_GID,
-            **text_style,
+            **{"clip_on": False, "ha": "center", "va": "bottom", **text_style},
         )
         t.set_zorder(max(text_style.get("zorder", 3.0), 3.0))
         t.set_in_layout(False)

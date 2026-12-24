@@ -24,6 +24,13 @@ All notable changes to PyStars are recorded here. The format follows
 - A `label_map` that maps two different selected groups to the same visual
   target now raises `ValueError` instead of overwriting a comparison in
   compact-letter mode.
+- `annotate_significance` now validates `line_kws`, `text_kws`, and `label_map`
+  values up front, including in compact-letter mode, raising `ValueError`
+  before adding artists or changing limits while still accepting Matplotlib
+  `Line2D` and `Text` properties. Unused tuple `label_map` entries no longer
+  break identity mappings, repeated shared post-hoc child results are no longer
+  treated as cycles, and the multicolored point-collection error suggests
+  `dodge=True`.
 
 ## [0.1.0] - 2026-12-18
 
