@@ -82,7 +82,10 @@ this canonical form, so tests never re-parse user input.
 
 Normalization drops rows whose value, group label, or subject is missing.
 Group order is first-seen order for long input and follows `groups=` for wide
-input. Wide input without `subject_index` pairs subjects by original row index.
+input. Wide input without `subject_index` pairs subjects by original row index;
+normalization allows repeated row indices there because independent tests
+ignore subjects, while paired pivot helpers validate subject uniqueness.
+Long-format `subject=` validation stays in normalization.
 
 ### Backend
 
@@ -114,15 +117,32 @@ dispatcher ignores NaN p-values when deciding.
 
 PyStars does not support repeated-measures designs with more than two
 conditions yet, and `paired=True` with more than two groups raises
-`ValueError`.
+`ValueError`. `paired=True` with a list of factor columns always raises
+`ValueError`; factorial designs are independent-groups only.
 
-### Small-n guard
+### Small-n and zero-variance guard
 
 `assumptions.SMALL_N = 3`. Normality is unreliable below 3 observations, so
 `_check_normality` skips Shapiro-Wilk when any group or the paired differences
 has fewer than `SMALL_N` observations. It returns NaN for `statistic` and `p`,
-sets `passed=False`, and adds a `note` that records the skip. The dispatcher
-then routes to the non-parametric branch.
+sets `passed=False`, and adds a `note` that records the skip. A sample with
+zero range, allowing for floating-point noise in paired differences, is also
+not assessable for normality and returns the same skipped shape with note
+`skipped: zero variance`. The dispatcher then routes to the non-parametric
+branch.
+
+Direct `ttest`, `anova`, and `anova_twoway` calls raise `ValueError` when zero
+variance leaves no valid statistic: all independent groups constant, constant
+paired differences, one-way ANOVA when every group is constant, Welch's ANOVA
+when any group has zero variance, and two-way ANOVA when all values are
+constant. A single constant group in a two-sample t-test or one-way ANOVA
+remains valid.
+
+Paired pivots reject data with no complete subject pairs, and `ttest`
+requires at least 2 observations per independent group and at least 2 complete
+pairs when paired. Two-way ANOVA turns missing backend statistics or too few
+observations into `ValueError` instead of leaking `KeyError` or backend
+errors.
 
 ### TestResult shape
 
@@ -132,11 +152,18 @@ then routes to the non-parametric branch.
 tables or per-group normality), `extra` (free-form metadata), and optional
 multiple-comparison fields (`p_adjusted`, `p_adjust_method`, `p_adjust_alpha`,
 `reject`). Assumption entries carry `passed` and `alpha`, and skipped small-n
-checks also carry `note`.
+or zero-variance checks also carry `note`.
 
 `to_dataframe()` flattens nested dicts (effect sizes, assumptions) into
 columns; list values such as `CI95%` expand into `CI95%_0`, `CI95%_1`. The
 module-level `to_dataframe()` concatenates several results with a column union.
+
+Post-hoc pairwise tables record p-value adjustment provenance in a `p_adjust`
+column (`"tukey"`, `"games-howell"`, Dunn's method, or `"none"`).
+`adjust_pairwise` emits a `UserWarning` when that column names a method other
+than `"none"`, and stays silent for arbitrary user tables without it.
+`adjust_results` adjusts only primary result p-values, never nested post-hoc
+tables.
 
 ### Pytest collection gotchas
 

@@ -46,8 +46,9 @@ def test(
     non-normal differences use Wilcoxon signed-rank. For more than two groups,
     the corresponding choices are one-way ANOVA, Welch's ANOVA, or
     Kruskal-Wallis, with an appropriate post-hoc test when enabled. A list of
-    at least two factor columns always selects two-way ANOVA, regardless of
-    ``paired``.
+    at least two factor columns selects two-way ANOVA when ``paired=False``;
+    combining a factor list with ``paired=True`` raises ``ValueError`` because
+    factorial designs are analyzed as independent groups.
 
     Groups with fewer than :data:`pystars.assumptions.SMALL_N` observations are
     treated as non-normal. The selected result records the assumption checks in
@@ -95,7 +96,7 @@ def test(
         If the input format or column names are invalid, if the selected test
         requires a subject column or a specific number of groups that the data
         does not provide, or if ``paired=True`` is combined with more than two
-        groups.
+        groups or a list of factor columns.
 
     Examples
     --------
@@ -110,6 +111,13 @@ def test(
         groups=groups,
         subject_index=subject_index,
     )
+
+    if paired and len(data.group_cols) >= 2:
+        raise ValueError(
+            "paired=True is not supported with a list of factor columns because paired "
+            "tests compare exactly two conditions from a single grouping column. Pass one "
+            "group column for a paired test, or set paired=False for a factorial ANOVA."
+        )
 
     n_groups = data.df["group"].nunique()
     if paired and n_groups > 2:
