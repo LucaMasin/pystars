@@ -77,8 +77,8 @@ def posthoc_tukey(
     TestResult
         A post-hoc result with ``effect_size={}``, ``statistic=NaN``, and
         ``p_value=NaN``. Pairwise results are in ``result.pairwise`` with
-        columns ``A``, ``B``, ``diff``, and ``p``; ``p`` contains the Tukey
-        adjusted p-value.
+        columns ``A``, ``B``, ``diff``, ``p``, and ``p_adjust``; ``p`` contains
+        the Tukey adjusted p-value and ``p_adjust`` records ``"tukey"``.
 
     Raises
     ------
@@ -101,6 +101,7 @@ def posthoc_tukey(
     _require_min_groups(data, 2, "Tukey HSD")
     pg_res = pg.pairwise_tukey(data=data.df, dv="value", between="group")
     pairwise = pg_res.loc[:, ["A", "B", "diff", "p_tukey"]].rename(columns={"p_tukey": "p"})
+    pairwise["p_adjust"] = "tukey"
     return TestResult(
         test_name="Tukey HSD",
         statistic=float("nan"),
@@ -153,8 +154,9 @@ def posthoc_games_howell(
     TestResult
         A post-hoc result with ``effect_size={}``, ``statistic=NaN``, and
         ``p_value=NaN``. Pairwise results are in ``result.pairwise`` with
-        columns ``A``, ``B``, ``diff``, and ``p``; ``p`` contains the
-        Games-Howell adjusted p-value.
+        columns ``A``, ``B``, ``diff``, ``p``, and ``p_adjust``; ``p`` contains
+        the Games-Howell adjusted p-value and ``p_adjust`` records
+        ``"games-howell"``.
 
     Raises
     ------
@@ -177,6 +179,7 @@ def posthoc_games_howell(
     _require_min_groups(data, 2, "Games-Howell")
     pg_res = pg.pairwise_gameshowell(data=data.df, dv="value", between="group")
     pairwise = pg_res.loc[:, ["A", "B", "diff", "pval"]].rename(columns={"pval": "p"})
+    pairwise["p_adjust"] = "games-howell"
     return TestResult(
         test_name="Games-Howell",
         statistic=float("nan"),
