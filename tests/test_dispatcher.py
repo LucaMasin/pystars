@@ -486,6 +486,20 @@ class TestPairedManyGroups:
         ):
             test(df, value="value", group="group", subject="subject", paired=True)
 
+    @pytest.mark.parametrize("second_levels", [["b1"], ["b1", "b2"]])
+    def test_paired_with_factor_list_raises(self, second_levels):
+        subjects = [f"s{i}" for i in range(5)]
+        rows = [
+            {"A": a, "B": b, "subject": subject, "value": value}
+            for a in ["a1", "a2"]
+            for b in second_levels
+            for subject in subjects
+            for value in [len(a) + len(b) + len(subject)]
+        ]
+        df = pd.DataFrame(rows)
+        with pytest.raises(ValueError, match="factor columns"):
+            test(df, value="value", group=["A", "B"], subject="subject", paired=True)
+
 
 class TestAssumptionsAttached:
     def test_assumptions_dict_present(self, two_normal_equal_var):
