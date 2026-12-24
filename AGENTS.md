@@ -205,7 +205,8 @@ Key contracts:
 - For vertical clearance, bars, raw point collections, summary markers, and
   error-bar stems and caps all contribute. In layered raw-plus-summary plots,
   summary geometry controls x placement without excluding raw-point geometry
-  from clearance.
+  from clearance. Brackets and compact-letter labels clear all rendered data
+  artists in the annotated x interval, not only the comparison endpoints.
 - Capped Seaborn `Line2D` error bars can store caps and stems as finite runs
   separated by `NaN`; parse the vertical stem runs independently. Do not treat
   standalone horizontal lines as caps because they can be reference lines.

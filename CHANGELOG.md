@@ -33,6 +33,9 @@ All notable changes to PyStars are recorded here. The format follows
 - Independent tests, assumption checks, and post-hoc tests on wide data now
   accept a repeated row index instead of rejecting it as duplicate subjects.
   Paired tests on wide data still validate subject uniqueness.
+- Significance brackets and compact-letter labels now clear all rendered data
+  artists across the annotated x interval, including unmapped categories and
+  sibling hue cells.
 
 ## [0.1.0] - 2026-12-18
 

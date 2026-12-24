@@ -72,7 +72,9 @@ The resolver anchors scalar categories to their exact x-tick positions. Tuple
 mappings resolve to the rendered geometry of the selected dodged cell, such as
 its bar, summary marker, or error bar. On layered raw-point and summary plots,
 summary markers and error bars determine the horizontal position, while all
-rendered data artists contribute to vertical clearance.
+rendered data artists contribute to vertical clearance. Brackets and
+compact-letter labels clear every rendered data artist across the annotated x
+interval, including unmapped categories and sibling hue cells.
 
 ## Compact-letter display
 
