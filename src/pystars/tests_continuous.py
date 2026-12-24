@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pingouin as pg
 
+from pystars.assumptions import _is_constant
 from pystars.data import LongData, _validate_unique_subject_group, normalize_data
 from pystars.result import TestResult
 
@@ -127,12 +128,23 @@ def ttest(
         pivot = _paired_pivot(data)
         g1, g2 = pivot.columns[0], pivot.columns[1]
         x, y = pivot[g1], pivot[g2]
+        if _is_constant((y - x).to_numpy()):
+            raise ValueError(
+                "paired t-test cannot be computed when all paired differences are "
+                "constant (zero variance). Provide data with varying differences or "
+                "use a different test."
+            )
         pg_res = pg.ttest(x, y, paired=True)
         cohen_d = float(pg.compute_effsize(x, y, paired=True, eftype="cohen"))
         test_name = "Paired t-test"
     else:
         groups_arr = _require_n_groups(data, 2, "t-test")
         x, y = groups_arr[0][1], groups_arr[1][1]
+        if _is_constant(x) and _is_constant(y):
+            raise ValueError(
+                "t-test cannot be computed when both groups are constant "
+                "(zero variance). Provide data with variation in at least one group."
+            )
         pg_res = pg.ttest(x, y, paired=False, correction=bool(welch))  # type: ignore[reportArgumentType]
         cohen_d = float(pg.compute_effsize(x, y, paired=False, eftype="cohen"))
         test_name = "Welch's t-test" if welch else "Student's t-test"
@@ -372,12 +384,24 @@ def anova(
         groups=groups,
         subject_index=subject_index,
     )
-    _require_min_groups(data, 2, "ANOVA")
+    groups_arr = _require_min_groups(data, 2, "ANOVA")
 
     if welch:
+        constant_groups = [label for label, values in groups_arr if _is_constant(values)]
+        if constant_groups:
+            names = ", ".join(repr(label) for label in constant_groups)
+            raise ValueError(
+                f"Welch's ANOVA cannot be computed when a group has zero variance ({names}). "
+                "Provide data with varying values in every group or use a different test."
+            )
         pg_res = pg.welch_anova(data=data.df, dv="value", between="group")
         test_name = "Welch's ANOVA"
     else:
+        if all(_is_constant(values) for _, values in groups_arr):
+            raise ValueError(
+                "one-way ANOVA cannot be computed when every group has zero variance. "
+                "Provide data with varying values or use a different test."
+            )
         pg_res = pg.anova(data=data.df, dv="value", between="group", detailed=True)
         test_name = "One-way ANOVA"
 

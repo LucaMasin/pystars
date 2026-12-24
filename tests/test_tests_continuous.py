@@ -143,6 +143,54 @@ class TestTTest:
         with pytest.raises(ValueError, match="2 groups"):
             ttest(three_groups_different, value="length", group="group")
 
+    @pytest.mark.parametrize("welch", [True, False])
+    def test_all_groups_constant_raises(self, welch):
+        df = pd.DataFrame({"group": ["wt"] * 5 + ["mut"] * 5, "length": [1.0] * 5 + [2.0] * 5})
+        with pytest.raises(ValueError):
+            ttest(df, value="length", group="group", welch=welch)
+
+    @pytest.mark.parametrize("welch", [True, False])
+    def test_one_constant_group_works(self, welch):
+        rng = np.random.default_rng(5)
+        df = pd.DataFrame(
+            {
+                "group": ["wt"] * 5 + ["mut"] * 5,
+                "length": [0.0] * 5 + list(rng.normal(5, 1, 5)),
+            }
+        )
+        result = ttest(df, value="length", group="group", welch=welch)
+        assert np.isfinite(result.statistic)
+        assert np.isfinite(result.p_value)
+
+    @pytest.mark.parametrize(
+        "treatment",
+        [
+            pytest.param([15.0, 17.0, 19.0, 21.0, 23.0], id="nonzero-diff"),
+            pytest.param([10.0, 12.0, 14.0, 16.0, 18.0], id="zero-diff"),
+        ],
+    )
+    def test_paired_constant_differences_raise(self, treatment):
+        df = pd.DataFrame(
+            {
+                "group": ["pre"] * 5 + ["post"] * 5,
+                "subject": [f"s{i}" for i in range(5)] * 2,
+                "length": [10.0, 12.0, 14.0, 16.0, 18.0] + treatment,
+            }
+        )
+        with pytest.raises(ValueError):
+            ttest(df, value="length", group="group", subject="subject", paired=True)
+
+    def test_paired_constant_differences_with_float_noise_raise(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre"] * 5 + ["post"] * 5,
+                "subject": [f"s{i}" for i in range(5)] * 2,
+                "length": [0.0, 0.1, 0.2, 0.3, 0.4] + [1.0, 1.1, 1.2, 1.3, 1.4],
+            }
+        )
+        with pytest.raises(ValueError):
+            ttest(df, value="length", group="group", subject="subject", paired=True)
+
     def test_effect_size_included(self, two_groups_different):
         result = ttest(two_groups_different, value="length", group="group")
         assert "cohen_d" in result.effect_size
@@ -276,6 +324,46 @@ class TestAnova:
     def test_two_groups_works(self, two_groups_different):
         result = anova(two_groups_different, value="length", group="group")
         assert result.p_value < 0.05
+
+    def test_welch_with_zero_variance_group_raises(self):
+        rng = np.random.default_rng(2)
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 8 + ["b"] * 8 + ["c"] * 8,
+                "length": [0.0] * 8 + list(rng.normal(5, 1, 8)) + list(rng.normal(10, 2, 8)),
+            }
+        )
+        with pytest.raises(ValueError):
+            anova(df, value="length", group="group", welch=True)
+
+    @pytest.mark.parametrize(
+        "constants",
+        [
+            pytest.param([0.0, 1.0, 2.0], id="different-constants"),
+            pytest.param([0.0, 0.0, 0.0], id="same-constant"),
+        ],
+    )
+    def test_one_way_all_groups_constant_raises(self, constants):
+        df = pd.DataFrame(
+            {
+                "group": np.repeat(["a", "b", "c"], 4),
+                "length": np.repeat(constants, 4),
+            }
+        )
+        with pytest.raises(ValueError):
+            anova(df, value="length", group="group")
+
+    def test_one_way_one_constant_group_works(self):
+        rng = np.random.default_rng(3)
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 8 + ["b"] * 8 + ["c"] * 8,
+                "length": [0.0] * 8 + list(rng.normal(5, 1, 8)) + list(rng.normal(10, 2, 8)),
+            }
+        )
+        result = anova(df, value="length", group="group")
+        assert np.isfinite(result.statistic)
+        assert np.isfinite(result.p_value)
 
 
 class TestKruskal:
