@@ -114,7 +114,8 @@ dispatcher ignores NaN p-values when deciding.
 
 PyStars does not support repeated-measures designs with more than two
 conditions yet, and `paired=True` with more than two groups raises
-`ValueError`.
+`ValueError`. `paired=True` with a list of factor columns always raises
+`ValueError`; factorial designs are independent-groups only.
 
 ### Small-n and zero-variance guard
 

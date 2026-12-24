@@ -20,6 +20,9 @@ All notable changes to PyStars are recorded here. The format follows
   observations or paired data has fewer than 2 complete pairs, and two-way
   ANOVA raises `ValueError` for all-constant data or too few observations
   instead of `KeyError` or an internal backend error.
+- `test(..., paired=True)` with a list of factor columns now always raises a
+  helpful `ValueError` instead of running an unpaired two-way ANOVA or
+  reporting a repeated-measures error.
 
 ## [0.1.0] - 2026-12-18
 
