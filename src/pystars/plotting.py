@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import warnings
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from numbers import Real
 from typing import Any, Literal
@@ -15,12 +16,15 @@ from matplotlib.collections import LineCollection, PathCollection
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.text import Text
+from matplotlib.transforms import IdentityTransform
 
 from pystars.result import TestResult
 
 _ANNOTATION_GID = "pystars_annotation"
 _VALID_MODES = ("stars", "pvalue", "value", "letters")
 _VALID_BRACKETS = ("line", "square")
+_HEADROOM_MARGIN = 6.0
+_MIN_DATA_FRACTION = 0.4
 
 # Properties that move a bracket/label away from its computed geometry.
 _RESERVED_LINE_KWS = {"xdata", "ydata", "data", "transform", "x", "y"}
@@ -70,6 +74,7 @@ class _GroupGeometry:
 class _ArtistGeometry:
     x_center: float
     y_top: float  # display-space y of the highest rendered extent
+    y_top_data: float  # data-space y of the highest rendered extent
     color: tuple[float, float, float, float] | None
     kind: str
 
@@ -904,6 +909,7 @@ def _color_close(
 def _collect_bar_geometry(ax: Axes) -> list[_ArtistGeometry]:
     """Collect centers and visual tops for vertical bars."""
     trans = ax.transData
+    is_log = ax.get_yscale() == "log"
     out: list[_ArtistGeometry] = []
     for container in ax.containers:
         if getattr(container, "orientation", "vertical") != "vertical":
@@ -919,13 +925,22 @@ def _collect_bar_geometry(ax: Axes) -> list[_ArtistGeometry]:
             w = patch.get_width()
             y0 = patch.get_y()
             center = x + w / 2
-            tops_disp = _max_visual_y(trans, [(0.0, y0), (0.0, y0 + patch.get_height())])
+            y_values = [y0, y0 + patch.get_height()]
+            if is_log:
+                # A bar baseline of 0 is not a valid log coordinate; Matplotlib
+                # clips it at the axis edge. Ignore the non-positive endpoint
+                # so it cannot produce an extreme display-space coordinate.
+                y_values = [y for y in y_values if y > 0]
+            if not y_values:
+                continue
+            tops_disp, top_data = _visual_top(trans, [(0.0, float(y)) for y in y_values])
             face = patch.get_facecolor()
             edge = patch.get_edgecolor()
             out.append(
                 _ArtistGeometry(
                     x_center=center,
                     y_top=tops_disp,
+                    y_top_data=top_data,
                     color=_preferred_color(face, edge),
                     kind="bar",
                 )
@@ -936,6 +951,7 @@ def _collect_bar_geometry(ax: Axes) -> list[_ArtistGeometry]:
 def _collect_summary_geometry(ax: Axes) -> list[_ArtistGeometry]:
     """Collect finite marker locations from point-estimate lines."""
     trans = ax.transData
+    is_log = ax.get_yscale() == "log"
     out: list[_ArtistGeometry] = []
     for line in ax.lines:
         if getattr(line, "get_gid", lambda: None)() == _ANNOTATION_GID:
@@ -957,10 +973,14 @@ def _collect_summary_geometry(ax: Axes) -> list[_ArtistGeometry]:
         for x, y in zip(xs, ys, strict=False):
             if not np.isfinite(x) or not np.isfinite(y):
                 continue
+            if is_log and y <= 0:
+                continue
+            tops_disp, top_data = _visual_top(trans, [(float(x), float(y))])
             out.append(
                 _ArtistGeometry(
                     x_center=float(x),
-                    y_top=_max_visual_y(trans, [(float(x), float(y))]),
+                    y_top=tops_disp,
+                    y_top_data=top_data,
                     color=color,
                     kind="summary",
                 )
@@ -971,6 +991,7 @@ def _collect_summary_geometry(ax: Axes) -> list[_ArtistGeometry]:
 def _collect_point_geometry(ax: Axes) -> list[_ArtistGeometry]:
     """Collect centers and visual tops for raw point collections."""
     trans = ax.transData
+    is_log = ax.get_yscale() == "log"
     out: list[_ArtistGeometry] = []
     for coll in ax.collections:
         if not isinstance(coll, PathCollection):
@@ -984,6 +1005,8 @@ def _collect_point_geometry(ax: Axes) -> list[_ArtistGeometry]:
         if offsets_array.ndim != 2 or offsets_array.shape[1] != 2:
             continue
         finite = np.isfinite(offsets_array).all(axis=1)
+        if is_log:
+            finite &= offsets_array[:, 1] > 0
         if not finite.any():
             continue
         facecolors = coll.get_facecolor()
@@ -1007,11 +1030,15 @@ def _collect_point_geometry(ax: Axes) -> list[_ArtistGeometry]:
             x_center = float(mode_xs[np.argmin(np.abs(mode_xs - np.median(xs)))])
         else:
             x_center = float(np.median(xs))
-        tops = _max_visual_y(trans, [(float(x), float(y)) for x, y in finite_offsets])
+        tops = _visual_top(
+            trans,
+            [(float(x), float(y)) for x, y in finite_offsets],
+        )
         out.append(
             _ArtistGeometry(
                 x_center=x_center,
-                y_top=tops,
+                y_top=tops[0],
+                y_top_data=tops[1],
                 color=_to_rgba(first),
                 kind="points",
             )
@@ -1022,6 +1049,7 @@ def _collect_point_geometry(ax: Axes) -> list[_ArtistGeometry]:
 def _collect_errorbar_geometry(ax: Axes) -> list[_ArtistGeometry]:
     """Collect vertical error-bar stems."""
     trans = ax.transData
+    is_log = ax.get_yscale() == "log"
     out: list[_ArtistGeometry] = []
     for collection in ax.collections:
         if not isinstance(collection, LineCollection):
@@ -1035,13 +1063,17 @@ def _collect_errorbar_geometry(ax: Axes) -> list[_ArtistGeometry]:
                 continue
             if not np.isfinite(arr).all() or not np.allclose(arr[:, 0], arr[0, 0]):
                 continue
+            if is_log and np.any(arr[:, 1] <= 0):
+                continue
             color = None
             if colors is not None and len(colors) > 0:
                 color = _to_rgba(colors[min(segment_index, len(colors) - 1)])
+            tops_disp, top_data = _visual_top(trans, [tuple(p) for p in arr])
             out.append(
                 _ArtistGeometry(
                     x_center=float(arr[0, 0]),
-                    y_top=_max_visual_y(trans, [tuple(p) for p in arr]),
+                    y_top=tops_disp,
+                    y_top_data=top_data,
                     color=color,
                     kind="errorbar",
                 )
@@ -1059,6 +1091,8 @@ def _collect_errorbar_geometry(ax: Axes) -> list[_ArtistGeometry]:
         if len(xs) < 2 or len(xs) != len(ys):
             continue
         finite = np.isfinite(xs) & np.isfinite(ys)
+        if is_log:
+            finite &= ys > 0
         start: int | None = None
         for index, is_finite in enumerate(np.r_[finite, False]):
             if is_finite and start is None:
@@ -1081,10 +1115,12 @@ def _append_errorbar_run(
     points = [(float(x), float(y)) for x, y in zip(xs, ys, strict=False)]
     color = _preferred_color(line.get_color())
     if np.allclose(xs, xs[0]):
+        tops_disp, top_data = _visual_top(trans, points)
         out.append(
             _ArtistGeometry(
                 x_center=float(xs[0]),
-                y_top=_max_visual_y(trans, points),
+                y_top=tops_disp,
+                y_top_data=top_data,
                 color=color,
                 kind="errorbar",
             )
@@ -1101,12 +1137,14 @@ def _has_marker(line: Line2D) -> bool:
     return marker not in (None, "", "None", "none", " ")
 
 
-def _max_visual_y(trans: Any, points: list[tuple[float, float]]) -> float:
+def _visual_top(trans: Any, points: list[tuple[float, float]]) -> tuple[float, float]:
+    """Return the highest display y and the data y that produces it."""
     if not points:
-        return float("nan")
+        return float("nan"), float("nan")
     arr = np.asarray(points, dtype=float)
     disp = trans.transform(arr)
-    return float(np.max(disp[:, 1]))
+    index = int(np.argmax(disp[:, 1]))
+    return float(disp[index, 1]), float(arr[index, 1])
 
 
 def _preferred_color(*colors: Any) -> tuple[float, float, float, float] | None:
@@ -1216,34 +1254,14 @@ def _draw_brackets(
     # Stable sort
     ordered.sort(key=lambda t: (t[0], t[3]))
 
-    def to_data_y(disp_y: float) -> float:
-        return ax.transData.inverted().transform((0.0, disp_y))[1]
-
-    # For each comparison, compute the maximum visual y under its x interval.
-    def max_top_under(left_x: float, right_x: float) -> float:
-        best = _max_top_between(data_geometry, left_x, right_x)
-        if best == float("-inf"):
-            y0, y1 = ax.get_ylim()
-            top_data = max(y0, y1) if y0 < y1 else min(y0, y1)
-            return ax.transData.transform((0.0, top_data))[1]
-        return best
-
-    # Greedy level assignment: closed intervals, touching at endpoints overlap.
-    level_of_index: list[int] = []
-    levels: list[list[tuple[float, float, float]]] = []  # (left_x, right_x, base_top_disp)
-    for left_x, _, _, right_x, _ in ordered:
-        placed = False
-        for li, lvl in enumerate(levels):
-            if all(not (left <= right_x and left_x <= right) for left, right, _ in lvl):
-                base_top = max_top_under(left_x, right_x)
-                lvl.append((left_x, right_x, base_top))
-                level_of_index.append(li)
-                placed = True
-                break
-        if not placed:
-            base_top = max_top_under(left_x, right_x)
-            levels.append([(left_x, right_x, base_top)])
-            level_of_index.append(len(levels) - 1)
+    intervals = [(left_x, right_x) for left_x, _, _, right_x, _ in ordered]
+    base_data_of_index: list[float] = []
+    for left_x, right_x in intervals:
+        base_data = _max_top_data_between(data_geometry, left_x, right_x)
+        if base_data is None:
+            # No data under this interval: anchor at the visual bottom edge.
+            base_data = float(ax.get_ylim()[0])
+        base_data_of_index.append(base_data)
 
     line_style = _merged_style(
         line_kws,
@@ -1271,34 +1289,44 @@ def _draw_brackets(
     label_gap = 4.0
     text_height = fs / 72.0 * ax.figure.dpi
     level_step = text_height + 2.0
+    level_spacing = cap_height + label_gap + level_step
+    labels = [_format_label(p, mode=mode, p_decimals=p_decimals) for _, _, p, _, _ in ordered]
+    renderer = ax.figure.canvas.get_renderer()
+    text_top_offset = _text_top_offset(ax, labels, text_style, renderer)
+    headroom_offset = max(0.0, y_offset_display)
 
-    text_y_disp_max = float("-inf")
-    positions: list[tuple[float, float, float, float, float, float]] = []
-    # Per-level y position: take the maximum base top within the level so
-    # disjoint intervals on the same level share a common bracket height.
-    level_y_offset: dict[int, float] = {}
-    for li, lvl in enumerate(levels):
-        level_y_offset[li] = max(t for _, _, t in lvl)
-    for (left_x, _left_k, p, right_x, _right_k), li in zip(ordered, level_of_index, strict=False):
-        base_top_disp = level_y_offset[li]
-        bracket_top_disp = (
-            base_top_disp + base_gap + y_offset_display + li * (cap_height + label_gap + level_step)
+    def bracket_top_at_headroom() -> float:
+        tops = _greedy_bracket_tops(
+            ax,
+            intervals,
+            base_data_of_index,
+            base_gap=base_gap,
+            level_spacing=level_spacing,
+            y_offset_display=headroom_offset,
         )
-        cap_bottom_disp = bracket_top_disp - cap_height
-        text_y_disp = bracket_top_disp + label_gap
-        text_y_disp_max = max(text_y_disp_max, text_y_disp)
-        positions.append((left_x, right_x, p, bracket_top_disp, cap_bottom_disp, text_y_disp))
+        return max(tops, default=float("-inf")) + label_gap + text_top_offset
 
-    # Expand the limits before converting display coordinates to data
-    # coordinates. Changing the limits changes transData, so doing this after
-    # drawing would move the annotations away from their requested positions.
-    _expand_y_headroom(
+    data_tops = [artist.y_top_data for artist in data_geometry if not np.isnan(artist.y_top_data)]
+    if _apply_headroom(ax, bracket_top_at_headroom, data_tops=data_tops):
+        _warn_headroom_overflow()
+
+    bracket_tops = _greedy_bracket_tops(
         ax,
-        top_disp_hint=text_y_disp_max,
-        text_fontsize=fs,
+        intervals,
+        base_data_of_index,
+        base_gap=base_gap,
+        level_spacing=level_spacing,
+        y_offset_display=y_offset_display,
     )
 
-    for left_x, right_x, p, bracket_top_disp, cap_bottom_disp, text_y_disp in positions:
+    def to_data_y(disp_y: float) -> float:
+        return ax.transData.inverted().transform((0.0, disp_y))[1]
+
+    for (left_x, _left_k, _p, right_x, _right_k), bracket_top_disp, label_text in zip(
+        ordered, bracket_tops, labels, strict=False
+    ):
+        cap_bottom_disp = bracket_top_disp - cap_height
+        text_y_disp = bracket_top_disp + label_gap
         if bracket == "square":
             xs_disp = [left_x, left_x, right_x, right_x]
             ys_disp = [cap_bottom_disp, bracket_top_disp, bracket_top_disp, cap_bottom_disp]
@@ -1317,9 +1345,9 @@ def _draw_brackets(
             **line_style,
         )
         line.set_zorder(max(line_style.get("zorder", 3.0), 3.0))
+        line.set_in_layout(False)
         ax.add_line(line)
 
-        label_text = _format_label(p, mode=mode, p_decimals=p_decimals)
         text_x_data = (left_x + right_x) / 2.0
         text_y_data = to_data_y(text_y_disp)
         text = Text(
@@ -1334,6 +1362,7 @@ def _draw_brackets(
             **text_style,
         )
         text.set_zorder(max(text_style.get("zorder", 3.0), 3.0))
+        text.set_in_layout(False)
         ax.add_artist(text)
 
 
@@ -1397,40 +1426,262 @@ def _merged_style(
     return merged
 
 
-def _expand_y_headroom(
-    ax: Axes,
-    *,
-    top_disp_hint: float,
-    text_fontsize: float,
-) -> None:
-    if top_disp_hint == float("-inf"):
-        return
-    y0, y1 = ax.get_ylim()
-    fig_dpi = ax.figure.dpi
-    text_height_disp = text_fontsize / 72.0 * fig_dpi + 4.0
-    margin = 6.0
-    # In get_ylim order, y1 is the visual top endpoint even when the axis is inverted.
-    y_top_disp = ax.transData.transform((0.0, y1))[1]
-    needed = top_disp_hint + text_height_disp + margin
-    if needed > y_top_disp:
-        new_y1 = ax.transData.inverted().transform((0.0, needed))[1]
-        ax.set_ylim(y0, new_y1)
-
-
-# ============================================================== compact letters
-
-
-def _max_top_between(
+def _max_top_data_between(
     artists: Sequence[_ArtistGeometry],
     left_x: float,
     right_x: float,
-) -> float:
-    best = float("-inf")
+) -> float | None:
+    best_disp = float("-inf")
+    best_data: float | None = None
     for artist in artists:
         if left_x - 1e-9 <= artist.x_center <= right_x + 1e-9:
-            if not np.isnan(artist.y_top) and artist.y_top > best:
-                best = artist.y_top
-    return best
+            if not np.isnan(artist.y_top) and artist.y_top > best_disp:
+                best_disp = artist.y_top
+                best_data = artist.y_top_data
+    return best_data
+
+
+def _text_top_offset(
+    ax: Axes,
+    labels: list[str],
+    text_style: Mapping[str, Any],
+    renderer: Any,
+) -> float:
+    """Measure how far rendered label text extends above its anchor y."""
+    offsets: list[float] = []
+    for label in labels:
+        temp = Text(
+            0.0,
+            0.0,
+            label,
+            transform=IdentityTransform(),
+            ha="center",
+            va="bottom",
+            **text_style,
+        )
+        temp.set_figure(ax.figure)
+        offsets.append(float(temp.get_window_extent(renderer).y1))
+    return max(offsets, default=0.0)
+
+
+def _greedy_bracket_tops(
+    ax: Axes,
+    intervals: list[tuple[float, float]],
+    base_data_of_index: list[float],
+    *,
+    base_gap: float,
+    level_spacing: float,
+    y_offset_display: float,
+) -> list[float]:
+    tops: list[float] = []
+    for index, ((left_x, right_x), base_data) in enumerate(
+        zip(intervals, base_data_of_index, strict=False)
+    ):
+        base_disp = float(ax.transData.transform((0.0, base_data))[1])
+        top = base_disp + base_gap + y_offset_display
+        for prev_index in range(index):
+            prev_left, prev_right = intervals[prev_index]
+            if left_x <= prev_right + 1e-9 and prev_left <= right_x + 1e-9:
+                top = max(top, tops[prev_index] + level_spacing)
+        tops.append(top)
+    return tops
+
+
+def _headroom_candidate(
+    y0: float,
+    y1: float,
+    scale: str,
+    sign: float,
+    delta: float,
+) -> float:
+    if scale == "log" and y0 > 0 and y1 > 0:
+        exponent = sign * delta
+        if exponent > 700:
+            return float("inf")
+        return float(y1 * np.exp(exponent))
+    return float(y1 + sign * delta)
+
+
+def _valid_headroom_candidate(candidate: float, scale: str) -> bool:
+    return bool(np.isfinite(candidate)) and not (scale == "log" and candidate <= 0)
+
+
+def _layout_residual(ax: Axes, top_at: Callable[[], float]) -> float:
+    return float(top_at() + _HEADROOM_MARGIN - ax.bbox.y1)
+
+
+def _max_data_pixel(ax: Axes, data_tops: list[float]) -> float:
+    return max(float(ax.transData.transform((0.0, y))[1]) for y in data_tops)
+
+
+def _required_headroom_delta(
+    ax: Axes,
+    top_at: Callable[[], float],
+    y0: float,
+    y1: float,
+    scale: str,
+    sign: float,
+) -> float | None:
+    if _layout_residual(ax, top_at) <= 1e-6:
+        return 0.0
+    is_log = scale == "log" and y0 > 0 and y1 > 0
+    delta = 1.0 if is_log else max(abs(y1 - y0), 1e-12)
+    high: float | None = None
+    for _ in range(80):
+        candidate = _headroom_candidate(y0, y1, scale, sign, delta)
+        if not _valid_headroom_candidate(candidate, scale):
+            break
+        ax.set_ylim(y0, candidate)
+        if _layout_residual(ax, top_at) <= 0:
+            high = delta
+            break
+        delta *= 2.0
+        if delta > 1e12:
+            break
+    if high is None:
+        return None
+    low = 0.0
+    for _ in range(70):
+        mid = (low + high) / 2.0
+        candidate = _headroom_candidate(y0, y1, scale, sign, mid)
+        if not _valid_headroom_candidate(candidate, scale):
+            high = mid
+            continue
+        ax.set_ylim(y0, candidate)
+        if _layout_residual(ax, top_at) <= 0:
+            high = mid
+        else:
+            low = mid
+    return high
+
+
+def _headroom_delta_cap(
+    ax: Axes,
+    y0: float,
+    y1: float,
+    scale: str,
+    sign: float,
+    data_tops: list[float],
+) -> float | None:
+    """Largest outward delta that keeps the data at the minimum fraction."""
+    if not data_tops:
+        return None
+    floor = float(ax.bbox.y0) + _MIN_DATA_FRACTION * float(ax.bbox.y1 - ax.bbox.y0)
+    ax.set_ylim(y0, y1)
+    if _max_data_pixel(ax, data_tops) <= floor:
+        return 0.0
+    is_log = scale == "log" and y0 > 0 and y1 > 0
+    delta = 1.0 if is_log else max(abs(y1 - y0), 1e-12)
+    low = 0.0
+    high: float | None = None
+    for _ in range(80):
+        candidate = _headroom_candidate(y0, y1, scale, sign, delta)
+        if not _valid_headroom_candidate(candidate, scale):
+            return None
+        ax.set_ylim(y0, candidate)
+        if _max_data_pixel(ax, data_tops) <= floor:
+            high = delta
+            break
+        low = delta
+        delta *= 2.0
+        if delta > 1e12:
+            break
+    if high is None:
+        return None
+    for _ in range(70):
+        mid = (low + high) / 2.0
+        candidate = _headroom_candidate(y0, y1, scale, sign, mid)
+        if not _valid_headroom_candidate(candidate, scale):
+            high = mid
+            continue
+        ax.set_ylim(y0, candidate)
+        if _max_data_pixel(ax, data_tops) <= floor:
+            high = mid
+        else:
+            low = mid
+    return high
+
+
+def _fit_y_headroom(
+    ax: Axes,
+    top_at: Callable[[], float],
+    *,
+    data_tops: list[float],
+) -> tuple[float, bool]:
+    """Choose the visual top y limit, capping expansion to keep data visible."""
+    if top_at() == float("-inf"):
+        return float(ax.get_ylim()[1]), False
+    y0, y1 = (float(v) for v in ax.get_ylim())
+    if not (np.isfinite(y0) and np.isfinite(y1)) or y0 == y1:
+        return y1, False
+
+    scale = ax.get_yscale()
+    sign = 1.0 if y1 >= y0 else -1.0
+    original = (y0, y1)
+    try:
+        required = _required_headroom_delta(ax, top_at, y0, y1, scale, sign)
+        cap = _headroom_delta_cap(ax, y0, y1, scale, sign, data_tops)
+        if required is None:
+            delta = cap if cap is not None else 0.0
+        elif cap is None:
+            delta = required
+        elif required <= cap + 1e-9:
+            delta = required
+        else:
+            delta = cap
+        new_y1 = _headroom_candidate(y0, y1, scale, sign, delta)
+        if not _valid_headroom_candidate(new_y1, scale):
+            new_y1 = y1
+        ax.set_ylim(y0, new_y1)
+        overflow = _layout_residual(ax, top_at) > 1e-6
+        return new_y1, overflow
+    except Exception:
+        ax.set_ylim(original)
+        raise
+
+
+def _warn_headroom_overflow() -> None:
+    warnings.warn(
+        "annotate_significance could not fit all annotations inside the axes "
+        "while keeping 40% of the axis height for data; annotations may extend "
+        "above the axes. Use a taller figure or fewer comparisons.",
+        UserWarning,
+        stacklevel=4,
+    )
+
+
+def _apply_headroom(
+    ax: Axes,
+    top_at: Callable[[], float],
+    *,
+    data_tops: list[float],
+) -> bool:
+    """Expand y limits and settle layout engines, returning overflow status."""
+    original_ylim = ax.get_ylim()
+    try:
+        y0 = float(original_ylim[0])
+        new_y1, overflow = _fit_y_headroom(ax, top_at, data_tops=data_tops)
+        ax.set_ylim(y0, new_y1)
+        if ax.figure.get_layout_engine() is None:
+            return overflow
+        for _ in range(5):
+            ax.set_ylim(y0, new_y1)
+            before_bbox = ax.bbox.bounds
+            ax.figure.canvas.draw()
+            residual = _layout_residual(ax, top_at)
+            if residual > 1e-6:
+                new_y1, overflow = _fit_y_headroom(ax, top_at, data_tops=data_tops)
+                continue
+            if np.allclose(before_bbox, ax.bbox.bounds, atol=0.5):
+                return False
+        ax.set_ylim(y0, new_y1)
+        return _layout_residual(ax, top_at) > 1e-6 or overflow
+    except Exception:
+        ax.set_ylim(original_ylim)
+        raise
+
+
+# ============================================================== compact letters
 
 
 def _draw_compact_letters(
@@ -1526,39 +1777,55 @@ def _draw_compact_letters(
 
     fs = _resolve_fontsize(text_kws, default=mpl.rcParams["font.size"])
     fig_dpi = ax.figure.dpi
-    text_height_disp = fs / 72.0 * fig_dpi + 4.0
+    text_height = fs / 72.0 * fig_dpi
+    letters_gap = text_height + 4.0
 
     tick_positions = list(ax.get_xticks())
-    max_letter_y_disp = float("-inf")
     positions: list[tuple[float, float, str]] = []
+    letter_labels: list[str] = []
+    base_data_per_position: list[float] = []
+    y0_current = float(ax.get_ylim()[0])
     for g in groups:
         letters = "".join(sorted(group_letters.get(g, [])))
         if not letters:
             continue
         geom_g = geometry[g]
         category_x = min(tick_positions, key=lambda tick: abs(tick - geom_g.x_center))
-        top_disp = _max_top_between(
+        base_data = _max_top_data_between(
             data_geometry,
             category_x - spacing,
             category_x + spacing,
         )
-        if top_disp == float("-inf"):
-            top_disp = geom_g.y_top
-        if np.isnan(top_disp):
-            y0, y1 = ax.get_ylim()
-            top_data = max(y0, y1) if y0 < y1 else min(y0, y1)
-            top_disp = ax.transData.transform((0.0, top_data))[1]
-        text_y_disp = top_disp + text_height_disp + y_offset_display
-        max_letter_y_disp = max(max_letter_y_disp, text_y_disp)
-        positions.append((geom_g.x_center, text_y_disp, letters))
+        if base_data is None:
+            base_data = y0_current
+        base_data_per_position.append(base_data)
+        positions.append((geom_g.x_center, base_data, letters))
+        letter_labels.append(letters)
 
-    _expand_y_headroom(
-        ax,
-        top_disp_hint=max_letter_y_disp,
-        text_fontsize=fs,
-    )
+    renderer = ax.figure.canvas.get_renderer()
+    text_top_offset = _text_top_offset(ax, letter_labels, text_style, renderer)
+    headroom_offset = max(0.0, y_offset_display)
 
-    for x_data, text_y_disp, letters in positions:
+    def letter_top_at_headroom() -> float:
+        if not base_data_per_position:
+            return float("-inf")
+        return (
+            max(
+                float(ax.transData.transform((0.0, base_data))[1])
+                for base_data in base_data_per_position
+            )
+            + letters_gap
+            + headroom_offset
+            + text_top_offset
+        )
+
+    data_tops = [artist.y_top_data for artist in data_geometry if not np.isnan(artist.y_top_data)]
+    if _apply_headroom(ax, letter_top_at_headroom, data_tops=data_tops):
+        _warn_headroom_overflow()
+
+    for x_data, base_data, letters in positions:
+        base_disp = float(ax.transData.transform((0.0, base_data))[1])
+        text_y_disp = base_disp + letters_gap + y_offset_display
         text_y_data = ax.transData.inverted().transform((0.0, text_y_disp))[1]
         t = Text(
             x_data,
@@ -1572,4 +1839,5 @@ def _draw_compact_letters(
             **text_style,
         )
         t.set_zorder(max(text_style.get("zorder", 3.0), 3.0))
+        t.set_in_layout(False)
         ax.add_artist(t)

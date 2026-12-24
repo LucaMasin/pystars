@@ -111,6 +111,16 @@ labels in `mode="letters"`. The visual direction ("up" or "down") stays
 consistent on linear, log, and inverted axes because the offset applies in
 display space.
 
+Brackets are placed greedily above their local data and above any previously
+placed bracket or label whose x interval intersects them, so intersecting
+annotations never collide at the same height. Brackets and compact-letter
+labels are kept inside the axes by expanding the upper y limit around the
+data, on linear, log, and inverted scales. Expansion keeps at least 40% of the
+axes height for the data, and a zero `y_offset` adds no extra headroom. If a
+tall stack cannot fit in the remaining space, PyStars caps expansion at that
+40% floor, draws the annotations overflowing above the axes, and emits a
+`UserWarning` suggesting a taller figure or fewer comparisons.
+
 By default, p-values use four significant figures, with scientific notation
 below `1e-4`. Set `p_decimals=N` for fixed decimal places in `pvalue` and
 `value` modes; both render the number without a `p=` prefix. Values that would
