@@ -128,6 +128,38 @@ class TestTTest:
         with pytest.raises(ValueError, match="subject"):
             ttest(two_groups_different, value="length", group="group", paired=True)
 
+    def test_independent_one_observation_per_group_raises(self):
+        df = pd.DataFrame({"group": ["a", "b"], "length": [1.0, 2.0]})
+        with pytest.raises(ValueError, match="at least 2 observations per group"):
+            ttest(df, value="length", group="group")
+
+    def test_independent_single_observation_group_raises(self):
+        df = pd.DataFrame({"group": ["a", "a", "b"], "length": [1.0, 2.0, 3.0]})
+        with pytest.raises(ValueError, match="at least 2 observations per group"):
+            ttest(df, value="length", group="group")
+
+    def test_paired_no_complete_pairs_raises(self):
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 3 + ["b"] * 3,
+                "subject": range(6),
+                "length": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }
+        )
+        with pytest.raises(ValueError, match="complete pair"):
+            ttest(df, value="length", group="group", subject="subject", paired=True)
+
+    def test_paired_single_complete_pair_raises(self):
+        df = pd.DataFrame(
+            {
+                "group": ["a", "b"],
+                "subject": ["s1", "s1"],
+                "length": [1.0, 2.0],
+            }
+        )
+        with pytest.raises(ValueError, match="at least 2 complete"):
+            ttest(df, value="length", group="group", subject="subject", paired=True)
+
     def test_paired_duplicate_subject_rows_raise_clear_error(self):
         df = pd.DataFrame(
             {
@@ -306,6 +338,17 @@ class TestWilcoxon:
     def test_without_subject_raises(self, two_groups_different):
         with pytest.raises(ValueError, match="subject"):
             wilcoxon(two_groups_different, value="length", group="group")
+
+    def test_no_complete_pairs_raises(self):
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 3 + ["b"] * 3,
+                "subject": range(6),
+                "length": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }
+        )
+        with pytest.raises(ValueError, match="complete pair"):
+            wilcoxon(df, value="length", group="group", subject="subject")
 
 
 class TestAnova:
@@ -613,6 +656,28 @@ class TestTwoWayAnova:
     def test_single_factor_raises(self, two_groups_different):
         with pytest.raises(ValueError, match="2 factor"):
             anova_twoway(two_groups_different, value="length", group="group")
+
+    def test_all_constant_data_raises(self):
+        df = pd.DataFrame(
+            {
+                "A": ["a1"] * 4 + ["a2"] * 4,
+                "B": (["b1", "b2"] * 4),
+                "length": [1.0] * 8,
+            }
+        )
+        with pytest.raises(ValueError, match="zero variance"):
+            anova_twoway(df, value="length", group=["A", "B"])
+
+    def test_too_few_observations_raises(self):
+        df = pd.DataFrame(
+            {
+                "A": ["a1", "a1", "a2", "a2"],
+                "B": ["b1", "b2", "b1", "b2"],
+                "length": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        with pytest.raises(ValueError, match="observations"):
+            anova_twoway(df, value="length", group=["A", "B"])
 
     def test_works_with_extra_value_column(self, twoway_data):
         twoway_data = twoway_data.assign(value=[float(i) for i in range(len(twoway_data))])

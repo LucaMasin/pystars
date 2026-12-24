@@ -14,6 +14,12 @@ All notable changes to PyStars are recorded here. The format follows
   raise `ValueError`: constant paired differences, both independent groups
   constant, one-way ANOVA when every group is constant, and Welch's ANOVA when
   any group has zero variance.
+- Paired data with no complete subject pairs now raise a clear `ValueError` in
+  `test()`, `ttest()`, and `wilcoxon()` instead of an internal `AssertionError`.
+  `ttest()` now raises `ValueError` when an independent group has fewer than 2
+  observations or paired data has fewer than 2 complete pairs, and two-way
+  ANOVA raises `ValueError` for all-constant data or too few observations
+  instead of `KeyError` or an internal backend error.
 
 ## [0.1.0] - 2026-12-18
 

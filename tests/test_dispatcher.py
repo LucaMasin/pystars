@@ -408,6 +408,17 @@ class TestTwoWayDispatch:
         )
         assert result.posthoc is None
 
+    def test_all_constant_factorial_raises_clear_error(self):
+        df = pd.DataFrame(
+            {
+                "A": ["a1"] * 4 + ["a2"] * 4,
+                "B": ["b1", "b2"] * 4,
+                "value": [1.0] * 8,
+            }
+        )
+        with pytest.raises(ValueError, match="zero variance"):
+            test(df, value="value", group=["A", "B"])
+
     def test_posthoc_gating_ignores_nan_term_p(self, twoway_main_effect_only, monkeypatch):
         fake = pd.DataFrame(
             [
@@ -450,6 +461,17 @@ class TestTwoWayDispatch:
 
 
 class TestPairedManyGroups:
+    def test_paired_no_complete_pairs_raises_clear_error(self):
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 3 + ["b"] * 3,
+                "subject": range(6),
+                "value": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }
+        )
+        with pytest.raises(ValueError, match="complete pair"):
+            test(df, value="value", group="group", subject="subject", paired=True)
+
     def test_paired_more_than_two_groups_raises(self):
         subjects = [f"s{i}" for i in range(5)]
         df = pd.DataFrame(

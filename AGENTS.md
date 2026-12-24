@@ -127,11 +127,18 @@ not assessable for normality and returns the same skipped shape with note
 `skipped: zero variance`. The dispatcher then routes to the non-parametric
 branch.
 
-Direct `ttest` and `anova` calls raise `ValueError` when zero variance leaves
-no valid statistic: all independent groups constant, constant paired
-differences, one-way ANOVA when every group is constant, and Welch's ANOVA
-when any group has zero variance. A single constant group in a two-sample
-t-test or one-way ANOVA remains valid.
+Direct `ttest`, `anova`, and `anova_twoway` calls raise `ValueError` when zero
+variance leaves no valid statistic: all independent groups constant, constant
+paired differences, one-way ANOVA when every group is constant, Welch's ANOVA
+when any group has zero variance, and two-way ANOVA when all values are
+constant. A single constant group in a two-sample t-test or one-way ANOVA
+remains valid.
+
+Paired pivots reject data with no complete subject pairs, and `ttest`
+requires at least 2 observations per independent group and at least 2 complete
+pairs when paired. Two-way ANOVA turns missing backend statistics or too few
+observations into `ValueError` instead of leaking `KeyError` or backend
+errors.
 
 ### TestResult shape
 
