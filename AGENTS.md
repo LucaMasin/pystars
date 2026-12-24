@@ -116,13 +116,22 @@ PyStars does not support repeated-measures designs with more than two
 conditions yet, and `paired=True` with more than two groups raises
 `ValueError`.
 
-### Small-n guard
+### Small-n and zero-variance guard
 
 `assumptions.SMALL_N = 3`. Normality is unreliable below 3 observations, so
 `_check_normality` skips Shapiro-Wilk when any group or the paired differences
 has fewer than `SMALL_N` observations. It returns NaN for `statistic` and `p`,
-sets `passed=False`, and adds a `note` that records the skip. The dispatcher
-then routes to the non-parametric branch.
+sets `passed=False`, and adds a `note` that records the skip. A sample with
+zero range, allowing for floating-point noise in paired differences, is also
+not assessable for normality and returns the same skipped shape with note
+`skipped: zero variance`. The dispatcher then routes to the non-parametric
+branch.
+
+Direct `ttest` and `anova` calls raise `ValueError` when zero variance leaves
+no valid statistic: all independent groups constant, constant paired
+differences, one-way ANOVA when every group is constant, and Welch's ANOVA
+when any group has zero variance. A single constant group in a two-sample
+t-test or one-way ANOVA remains valid.
 
 ### TestResult shape
 
@@ -132,7 +141,7 @@ then routes to the non-parametric branch.
 tables or per-group normality), `extra` (free-form metadata), and optional
 multiple-comparison fields (`p_adjusted`, `p_adjust_method`, `p_adjust_alpha`,
 `reject`). Assumption entries carry `passed` and `alpha`, and skipped small-n
-checks also carry `note`.
+or zero-variance checks also carry `note`.
 
 `to_dataframe()` flattens nested dicts (effect sizes, assumptions) into
 columns; list values such as `CI95%` expand into `CI95%_0`, `CI95%_1`. The

@@ -6,6 +6,15 @@ All notable changes to PyStars are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Zero-variance samples are treated as not assessable for normality, so the
+  dispatcher routes them to non-parametric tests instead of returning invalid
+  parametric p-values. Direct calls that cannot produce a valid statistic now
+  raise `ValueError`: constant paired differences, both independent groups
+  constant, one-way ANOVA when every group is constant, and Welch's ANOVA when
+  any group has zero variance.
+
 ## [0.1.0] - 2026-12-18
 
 First tagged release. It covers the continuous-data tests.

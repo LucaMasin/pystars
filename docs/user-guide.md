@@ -23,12 +23,12 @@ groups, pairing, normality, and equal-variance assumptions:
 |---|---|---|
 | 2 groups, independent | normal and equal variance | Student's t-test |
 | 2 groups, independent | normal and unequal variance | Welch's t-test |
-| 2 groups, independent | non-normal or small n | Mann-Whitney U |
+| 2 groups, independent | non-normal, small n, or zero variance | Mann-Whitney U |
 | 2 groups, paired | normal differences | Paired t-test |
-| 2 groups, paired | non-normal differences | Wilcoxon signed-rank |
+| 2 groups, paired | non-normal or zero-variance differences | Wilcoxon signed-rank |
 | More than 2 groups, one factor | normal and equal variance | One-way ANOVA and Tukey HSD |
 | More than 2 groups, one factor | normal and unequal variance | Welch's ANOVA and Games-Howell |
-| More than 2 groups, one factor | non-normal | Kruskal-Wallis and Dunn's test |
+| More than 2 groups, one factor | non-normal or any zero-variance group | Kruskal-Wallis and Dunn's test |
 | 2 or more factors | Not applicable | Two-way ANOVA (all terms reported, headline is the highest-order interaction) |
 
 Post-hoc tests run automatically when the omnibus test is significant
@@ -63,6 +63,12 @@ pystars.kruskal(df, value="length", group="group")
 pystars.anova_twoway(df, value="length", group=["genotype", "time"])
 ```
 
+Direct calls raise `ValueError` when zero variance leaves no valid statistic:
+`ttest` when both independent groups are constant or all paired differences
+are constant, one-way `anova` when every group is constant, and `anova(...,
+welch=True)` when any group has zero variance. A single constant group in a
+two-sample t-test or one-way ANOVA remains valid.
+
 ## Assumption checks
 
 PyStars exposes normality and equal-variance tests so you can check assumptions
@@ -75,9 +81,11 @@ Each check returns a `TestResult` whose `extra` dict stores `passed` and
 `result.assumptions` stores `method`, `statistic`, `p`, `passed`, and `alpha`.
 
 When any group or the paired differences has fewer than 3 observations, PyStars
-skips the normality check. The result has a NaN statistic and p-value,
-`passed` is `False`, and a `note` (in `result.extra` or the assumption entry)
-records the skip.
+skips the normality check. A constant group or constant paired differences (zero
+range, allowing for floating-point noise) is also skipped because Shapiro-Wilk
+cannot assess normality without variation. The result has a NaN statistic and
+p-value, `passed` is `False`, and a `note` (in `result.extra` or the assumption
+entry) records the reason: `skipped: n < 3` or `skipped: zero variance`.
 
 ```python
 pystars.check_normality(df, value="length", group="group")
@@ -130,8 +138,8 @@ result.to_dataframe()
 ```
 
 The table flattens each assumption dict, including its `passed` verdict and
-`alpha` threshold. A skipped small-sample normality check stores NaN in the
-p-value column and records the reason in a note column.
+`alpha` threshold. A skipped small-sample or zero-variance normality check
+stores NaN in the p-value column and records the reason in a note column.
 
 Combine several results into one table:
 
