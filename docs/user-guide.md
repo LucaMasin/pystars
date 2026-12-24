@@ -65,9 +65,16 @@ pystars.anova_twoway(df, value="length", group=["genotype", "time"])
 
 Direct calls raise `ValueError` when zero variance leaves no valid statistic:
 `ttest` when both independent groups are constant or all paired differences
-are constant, one-way `anova` when every group is constant, and `anova(...,
-welch=True)` when any group has zero variance. A single constant group in a
-two-sample t-test or one-way ANOVA remains valid.
+are constant, one-way `anova` when every group is constant, `anova(...,
+welch=True)` when any group has zero variance, and `anova_twoway` when all
+values are constant. A single constant group in a two-sample t-test or
+one-way ANOVA remains valid.
+
+Direct calls also raise `ValueError` when there are too few observations or
+pairs for the requested test: paired tests need at least one complete subject
+pair, `ttest` needs at least 2 observations per independent group and at least
+2 complete pairs when paired, and `anova_twoway` needs enough observations
+with residual variation to estimate every term.
 
 ## Assumption checks
 
