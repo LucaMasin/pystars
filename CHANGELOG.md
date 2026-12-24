@@ -6,6 +6,12 @@ All notable changes to PyStars are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Significance brackets and compact-letter labels now clear all rendered data
+  artists across the annotated x interval, including unmapped categories and
+  sibling hue cells.
+
 ## [0.1.0] - 2026-12-18
 
 First tagged release. It covers the continuous-data tests.

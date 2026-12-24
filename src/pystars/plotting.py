@@ -253,7 +253,7 @@ def annotate_significance(
         resolved = _resolve_visual_labels(selected, label_map)
 
         ax.figure.canvas.draw()
-        geometry = _resolve_positions(ax, resolved)
+        geometry, data_geometry, spacing = _resolve_positions(ax, resolved)
         y_offset_display = float(y_offset) * ax.figure.dpi / 72.0
 
         if mode == "letters":
@@ -261,6 +261,8 @@ def annotate_significance(
                 ax,
                 resolved,
                 geometry,
+                data_geometry=data_geometry,
+                spacing=spacing,
                 alpha=alpha,
                 color=color,
                 y_offset_display=y_offset_display,
@@ -271,6 +273,7 @@ def annotate_significance(
                 ax,
                 resolved,
                 geometry,
+                data_geometry=data_geometry,
                 mode=mode,
                 bracket=bracket,
                 color=color,
@@ -675,7 +678,7 @@ def _classify_label(label: object) -> str:
 def _resolve_positions(
     ax: Axes,
     resolved: list[_ResolvedComparison],
-) -> dict[object, _GroupGeometry]:
+) -> tuple[dict[object, _GroupGeometry], list[_ArtistGeometry], float]:
     tick_texts = [t.get_text() for t in ax.get_xticklabels()]
     if not tick_texts:
         raise ValueError(
@@ -719,7 +722,8 @@ def _resolve_positions(
                 legend_lookup,
                 spacing,
             )
-    return geom
+    data_geometry = [*bars, *summaries, *points, *errorbars]
+    return geom, data_geometry, spacing
 
 
 def _category_spacing(
@@ -1186,6 +1190,7 @@ def _draw_brackets(
     resolved: list[_ResolvedComparison],
     geometry: dict[object, _GroupGeometry],
     *,
+    data_geometry: list[_ArtistGeometry],
     mode: str,
     bracket: str,
     color: str | None,
@@ -1216,11 +1221,7 @@ def _draw_brackets(
 
     # For each comparison, compute the maximum visual y under its x interval.
     def max_top_under(left_x: float, right_x: float) -> float:
-        best = float("-inf")
-        for g in geometry.values():
-            if left_x - 1e-9 <= g.x_center <= right_x + 1e-9:
-                if not np.isnan(g.y_top) and g.y_top > best:
-                    best = g.y_top
+        best = _max_top_between(data_geometry, left_x, right_x)
         if best == float("-inf"):
             y0, y1 = ax.get_ylim()
             top_data = max(y0, y1) if y0 < y1 else min(y0, y1)
@@ -1419,11 +1420,26 @@ def _expand_y_headroom(
 # ============================================================== compact letters
 
 
+def _max_top_between(
+    artists: Sequence[_ArtistGeometry],
+    left_x: float,
+    right_x: float,
+) -> float:
+    best = float("-inf")
+    for artist in artists:
+        if left_x - 1e-9 <= artist.x_center <= right_x + 1e-9:
+            if not np.isnan(artist.y_top) and artist.y_top > best:
+                best = artist.y_top
+    return best
+
+
 def _draw_compact_letters(
     ax: Axes,
     resolved: list[_ResolvedComparison],
     geometry: dict[object, _GroupGeometry],
     *,
+    data_geometry: list[_ArtistGeometry],
+    spacing: float,
     alpha: float,
     color: str | None,
     y_offset_display: float,
@@ -1512,6 +1528,7 @@ def _draw_compact_letters(
     fig_dpi = ax.figure.dpi
     text_height_disp = fs / 72.0 * fig_dpi + 4.0
 
+    tick_positions = list(ax.get_xticks())
     max_letter_y_disp = float("-inf")
     positions: list[tuple[float, float, str]] = []
     for g in groups:
@@ -1519,12 +1536,18 @@ def _draw_compact_letters(
         if not letters:
             continue
         geom_g = geometry[g]
-        if np.isnan(geom_g.y_top):
+        category_x = min(tick_positions, key=lambda tick: abs(tick - geom_g.x_center))
+        top_disp = _max_top_between(
+            data_geometry,
+            category_x - spacing,
+            category_x + spacing,
+        )
+        if top_disp == float("-inf"):
+            top_disp = geom_g.y_top
+        if np.isnan(top_disp):
             y0, y1 = ax.get_ylim()
             top_data = max(y0, y1) if y0 < y1 else min(y0, y1)
             top_disp = ax.transData.transform((0.0, top_data))[1]
-        else:
-            top_disp = geom_g.y_top
         text_y_disp = top_disp + text_height_disp + y_offset_display
         max_letter_y_disp = max(max_letter_y_disp, text_y_disp)
         positions.append((geom_g.x_center, text_y_disp, letters))
