@@ -618,6 +618,24 @@ def _resolve_visual_labels(
                 f"{missing!r}."
             )
 
+    # A deterministic label_map must not merge two distinct selected groups
+    # onto the same visual target. Otherwise duplicate visual pairs can
+    # overwrite each other in compact-letter mode or draw ambiguous brackets.
+    seen_group_targets: list[tuple[object, object]] = []
+    for rec in selected:
+        for source in (rec.left, rec.right):
+            if any(_labels_equal(source, other) for other, _ in seen_group_targets):
+                continue
+            target = mapping.get(source, source)
+            for other_source, other_target in seen_group_targets:
+                if _labels_equal(target, other_target):
+                    raise ValueError(
+                        f"label_map maps selected groups {other_source!r} and "
+                        f"{source!r} to the same visual target {target!r}. "
+                        "Provide distinct label_map targets for each selected group."
+                    )
+            seen_group_targets.append((source, target))
+
     resolved: list[_ResolvedComparison] = []
     seen_visuals: set[tuple[object, object]] = set()
     scalar_or_tuple: str | None = None
@@ -675,6 +693,13 @@ def _classify_label(label: object) -> str:
     if isinstance(label, tuple) and not isinstance(label, str):
         return "tuple"
     return "scalar"
+
+
+def _labels_equal(left: object, right: object) -> bool:
+    try:
+        return bool(left == right)
+    except (TypeError, ValueError):
+        return left is right
 
 
 # ============================================================== position resolution

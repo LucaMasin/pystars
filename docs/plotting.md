@@ -70,7 +70,9 @@ ps.annotate_significance(
 
 The resolver anchors scalar categories to their exact x-tick positions. Tuple
 mappings resolve to the rendered geometry of the selected dodged cell, such as
-its bar, summary marker, or error bar. On layered raw-point and summary plots,
+its bar, summary marker, or error bar. A `label_map` must map distinct selected
+groups to distinct visual targets; merging two selected groups raises
+`ValueError`. On layered raw-point and summary plots,
 summary markers and error bars determine the horizontal position, while all
 rendered data artists contribute to vertical clearance. Violin bodies,
 including hue-dodged and split violins, count for clearance, while
