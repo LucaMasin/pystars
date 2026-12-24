@@ -574,6 +574,45 @@ class TestArtistResolver:
                 label_map={"b": "a", "c": "a"},
             )
 
+    @pytest.mark.parametrize("mode", ["stars", "letters"])
+    def test_label_map_merging_selected_groups_raises(self, mode):
+        fig, ax = plt.subplots()
+        ax.bar(["x", "y"], [1.0, 1.0])
+        result = _direct_two_group_result(0.001)
+        table = pd.DataFrame({"A": ["a", "c"], "B": ["b", "d"], "p": [0.001, 0.5]})
+        with pytest.raises(ValueError, match="(?i)visual|map|target|label"):
+            ps.annotate_significance(
+                ax,
+                result,
+                comparison_table=table,
+                label_map={"a": "x", "b": "y", "c": "y", "d": "x"},
+                mode=mode,
+                comparisons="all",
+            )
+
+    def test_label_map_identity_collision_raises(self):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax, heights=(1.0, 2.0, 3.0, 4.0), labels=("a", "b", "c", "d"))
+        result = _posthoc_pairwise_result([("a", "c", 0.001), ("b", "d", 0.001)])
+        with pytest.raises(ValueError, match="(?i)visual|map|target|label"):
+            ps.annotate_significance(
+                ax,
+                result,
+                label_map={"a": "b"},
+            )
+
+    def test_unselected_label_map_collision_is_allowed(self):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax, heights=(1.0, 2.0, 3.0), labels=("a", "b", "c"))
+        result = _posthoc_pairwise_result([("a", "b", 0.001)])
+        ps.annotate_significance(
+            ax,
+            result,
+            label_map={"unused": "a"},
+        )
+        lines, _ = _annotation_artists(ax)
+        assert len(lines) == 1
+
     def test_earlier_annotations_ignored_as_data(self):
         fig, ax = plt.subplots()
         _draw_simple_bar(ax, heights=(1.0, 2.0, 3.0), labels=("a", "b", "c"))

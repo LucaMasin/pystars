@@ -36,6 +36,9 @@ All notable changes to PyStars are recorded here. The format follows
 - Significance brackets and compact-letter labels now clear violin bodies,
   including hue-dodged and split violins, without treating axis-spanning
   reference shading as data.
+- A `label_map` that maps two different selected groups to the same visual
+  target now raises `ValueError` instead of overwriting a comparison in
+  compact-letter mode.
 
 ## [0.1.0] - 2026-12-18
 

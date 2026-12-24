@@ -198,6 +198,8 @@ Key contracts:
   levels.
 - Tuple entries in `label_map` such as `(x_category, hue_category)` target a
   specific dodged cell on a Seaborn hue plot. Scalar entries target one x tick.
+  A `label_map` must map distinct selected groups to distinct visual targets;
+  merging two selected groups raises `ValueError` in bracket and letter modes.
 - Scalar targets always use the exact x-tick center. For tuple targets, the
   resolver checks in order: a matching vertical bar, a summary marker, a
   filled polygon such as a violin body, a vertical error-bar stem, then the
