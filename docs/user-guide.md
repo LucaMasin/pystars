@@ -129,7 +129,12 @@ grouping column or a list of factor columns. For wide format, `groups` lists
 the value columns to melt into groups, and their order sets the group order.
 `subject_index` names the subject column. When you omit `subject_index`,
 PyStars uses the dataframe's original row index as the subject label, so
-paired wide data pairs rows by original row index.
+paired wide data pairs rows by original row index. Independent tests do not
+use subjects, so wide data with a repeated row index (for example after
+`pd.concat`) works for them. Paired tests still require unique subject labels
+and raise a `ValueError` when the row index or `subject_index` repeats within a
+group. Long-format `subject=` input always requires unique subject and group
+rows.
 
 Group order is first-seen order for long input and the order given in
 `groups=` for wide input. PyStars drops rows with a missing value, group label,

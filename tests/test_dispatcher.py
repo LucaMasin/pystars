@@ -578,3 +578,18 @@ class TestWideFormat:
         result = test(df, format="wide", groups=["wt", "mut"])
         assert isinstance(result, TestResult)
         assert result.p_value < 0.05
+
+    def test_wide_independent_repeated_row_index_works(self):
+        df = pd.DataFrame(
+            {"wt": [1.0, 2.0, 3.0, 4.0], "mut": [6.0, 7.0, 8.0, 9.0]}, index=[0, 1, 0, 1]
+        )
+        result = test(df, format="wide", groups=["wt", "mut"])
+        assert isinstance(result, TestResult)
+        assert result.p_value < 0.05
+
+    def test_wide_paired_repeated_row_index_raises(self):
+        df = pd.DataFrame(
+            {"wt": [1.0, 2.0, 3.0, 4.0], "mut": [6.0, 7.0, 8.0, 9.0]}, index=[0, 1, 0, 1]
+        )
+        with pytest.raises(ValueError, match="appears more than once"):
+            test(df, format="wide", groups=["wt", "mut"], paired=True)
