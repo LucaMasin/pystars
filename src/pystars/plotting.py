@@ -12,7 +12,7 @@ import matplotlib as mpl
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
-from matplotlib.collections import LineCollection, PathCollection
+from matplotlib.collections import LineCollection, PathCollection, PolyCollection
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.text import Text
@@ -706,6 +706,7 @@ def _resolve_positions(
 
     bars = _collect_bar_geometry(ax)
     summaries = _collect_summary_geometry(ax)
+    polygons = _collect_polygon_geometry(ax)
     points = _collect_point_geometry(ax)
     errorbars = _collect_errorbar_geometry(ax)
     spacing = _category_spacing(bars, points, tick_positions)
@@ -722,12 +723,13 @@ def _resolve_positions(
                 tick_positions,
                 bars,
                 summaries,
+                polygons,
                 points,
                 errorbars,
                 legend_lookup,
                 spacing,
             )
-    data_geometry = [*bars, *summaries, *points, *errorbars]
+    data_geometry = [*bars, *summaries, *polygons, *points, *errorbars]
     return geom, data_geometry, spacing
 
 
@@ -759,6 +761,7 @@ def _resolve_one(
     tick_positions: list[float],
     bars: list[_ArtistGeometry],
     summaries: list[_ArtistGeometry],
+    polygons: list[_ArtistGeometry],
     points: list[_ArtistGeometry],
     errorbars: list[_ArtistGeometry],
     legend_lookup: dict[str, tuple[float, float, float, float]] | None,
@@ -785,6 +788,7 @@ def _resolve_one(
             x_center_tick,
             bars,
             summaries,
+            polygons,
             errorbars,
             points,
             hue_color,
@@ -795,6 +799,7 @@ def _resolve_one(
             x_center,
             bars,
             summaries,
+            polygons,
             errorbars,
             points,
             hue_color,
@@ -814,6 +819,7 @@ def _resolve_one(
             x_center,
             bars,
             summaries,
+            polygons,
             errorbars,
             points,
             None,
@@ -826,6 +832,7 @@ def _resolve_dodged_anchor(
     x_center_tick: float,
     bars: list[_ArtistGeometry],
     summaries: list[_ArtistGeometry],
+    polygons: list[_ArtistGeometry],
     errorbars: list[_ArtistGeometry],
     points: list[_ArtistGeometry],
     hue_color: tuple[float, float, float, float],
@@ -834,6 +841,7 @@ def _resolve_dodged_anchor(
     for kind, candidates in (
         ("bar", bars),
         ("summary", summaries),
+        ("polygon", polygons),
         ("errorbar", errorbars),
         ("points", points),
     ):
@@ -851,6 +859,7 @@ def _resolve_dodged_anchor(
             kind_label = {
                 "bar": "bar",
                 "summary": "summary-marker",
+                "polygon": "polygon",
                 "errorbar": "error-bar",
                 "points": "point-collection",
             }[kind]
@@ -860,9 +869,9 @@ def _resolve_dodged_anchor(
             )
         return float(matches[0].x_center)
     raise ValueError(
-        f"Could not find a rendered bar, summary marker, error bar, or point "
-        f"near x={x_center_tick} for the requested hue. Pass a label_map entry "
-        "that matches an existing dodged cell."
+        f"Could not find a rendered bar, summary marker, polygon, error bar, "
+        f"or point near x={x_center_tick} for the requested hue. Pass a "
+        "label_map entry that matches an existing dodged cell."
     )
 
 
@@ -871,13 +880,14 @@ def _resolve_y_top(
     x_center: float,
     bars: list[_ArtistGeometry],
     summaries: list[_ArtistGeometry],
+    polygons: list[_ArtistGeometry],
     errorbars: list[_ArtistGeometry],
     points: list[_ArtistGeometry],
     hue_color: tuple[float, float, float, float] | None,
     spacing: float,
 ) -> float:
     tops: list[float] = []
-    for artist in (*bars, *summaries, *errorbars, *points):
+    for artist in (*bars, *summaries, *polygons, *errorbars, *points):
         if abs(artist.x_center - x_center_tick) > spacing:
             continue
         if hue_color is None:
@@ -986,6 +996,107 @@ def _collect_summary_geometry(ax: Axes) -> list[_ArtistGeometry]:
                 )
             )
     return out
+
+
+def _collect_polygon_geometry(ax: Axes) -> list[_ArtistGeometry]:
+    """Collect visual extents for filled polygon collections such as violins.
+
+    Collections that span essentially the whole axes (reference shading made
+    with ``fill_between``, ``axvspan`` or ``axhspan``) are ignored so they do
+    not become data clearance targets.
+    """
+    trans = ax.transData
+    is_log = ax.get_yscale() == "log"
+    ax_bbox = ax.bbox
+    out: list[_ArtistGeometry] = []
+    for coll in ax.collections:
+        if not isinstance(coll, PolyCollection):
+            continue
+        if getattr(coll, "get_gid", lambda: None)() == _ANNOTATION_GID:
+            continue
+        paths = coll.get_paths()
+        if not paths:
+            continue
+        path_transform = coll.get_transform()
+        offsets: np.ndarray | None = None
+        raw_offsets = coll.get_offsets()
+        if raw_offsets is not None:
+            offsets_array = np.ma.asarray(raw_offsets, dtype=float).filled(np.nan)
+            if offsets_array.ndim == 2 and offsets_array.shape[1] == 2 and len(offsets_array) > 0:
+                offsets = offsets_array
+        offset_transform = coll.get_offset_transform()
+
+        rendered: list[tuple[int, np.ndarray]] = []
+        for path_index, path in enumerate(paths):
+            verts = np.asarray(path.vertices, dtype=float)
+            if verts.ndim != 2 or verts.shape[1] != 2 or len(verts) == 0:
+                continue
+            finite = np.isfinite(verts).all(axis=1)
+            if is_log and path_transform == trans:
+                finite &= verts[:, 1] > 0
+            if not finite.any():
+                continue
+            clean = verts[finite]
+            disp = np.asarray(path_transform.transform(clean), dtype=float)
+            if offsets is not None:
+                offset = offsets[min(path_index, len(offsets) - 1)]
+                if np.isfinite(offset).all():
+                    disp = disp + np.asarray(offset_transform.transform(offset))
+            finite_disp = np.isfinite(disp).all(axis=1)
+            if not finite_disp.any():
+                continue
+            rendered.append((path_index, disp[finite_disp]))
+        if not rendered:
+            continue
+
+        all_disp = np.vstack([disp for _, disp in rendered])
+        if ax_bbox.width > 0:
+            width_span = float(all_disp[:, 0].max() - all_disp[:, 0].min())
+            if width_span >= 0.999 * ax_bbox.width - 1e-6:
+                continue
+        if ax_bbox.height > 0:
+            height_span = float(all_disp[:, 1].max() - all_disp[:, 1].min())
+            if height_span >= 0.999 * ax_bbox.height - 1e-6:
+                continue
+        # Axis-spanning reference bands from fill_between have two constant
+        # y edges; violin bodies have many distinct outline points.
+        unique_y = np.unique(np.round(all_disp[:, 1], 9))
+        if len(unique_y) <= 2:
+            continue
+
+        facecolors = coll.get_facecolor()
+        for path_index, disp in rendered:
+            index = int(np.argmax(disp[:, 1]))
+            top_disp = float(disp[index, 1])
+            x_mid = 0.5 * float(disp[:, 0].min() + disp[:, 0].max())
+            center = trans.inverted().transform((x_mid, top_disp))
+            color = _polygon_facecolor(facecolors, path_index)
+            out.append(
+                _ArtistGeometry(
+                    x_center=float(center[0]),
+                    y_top=top_disp,
+                    y_top_data=float(center[1]),
+                    color=color,
+                    kind="polygon",
+                )
+            )
+    return out
+
+
+def _polygon_facecolor(
+    facecolors: Any,
+    index: int,
+) -> tuple[float, float, float, float] | None:
+    if facecolors is None:
+        return None
+    array = np.asarray(facecolors, dtype=float)
+    if array.size == 0:
+        return None
+    if array.ndim == 1:
+        return _to_rgba(array)
+    if len(array) == 1:
+        return _to_rgba(array[0])
+    return _to_rgba(array[min(index, len(array) - 1)])
 
 
 def _collect_point_geometry(ax: Axes) -> list[_ArtistGeometry]:

@@ -18,6 +18,9 @@ All notable changes to PyStars are recorded here. The format follows
   zero `y_offset`, and draws tall stacks with a `UserWarning` when they
   overflow above the axes. Greedy bracket placement keeps intersecting
   brackets and labels separated by a full level step at any data height.
+- Significance brackets and compact-letter labels now clear violin bodies,
+  including hue-dodged and split violins, without treating axis-spanning
+  reference shading as data.
 
 ## [0.1.0] - 2026-12-18
 
