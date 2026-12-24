@@ -35,7 +35,9 @@ Post-hoc tests run automatically when the omnibus test is significant
 (`auto_posthoc=True`, the default). Set `auto_posthoc=False` to suppress them.
 `paired=True` supports two conditions only. More than two conditions raise a
 `ValueError` because PyStars does not support repeated-measures designs with
-more than two conditions yet.
+more than two conditions yet. Passing a list of factor columns with
+`paired=True` also raises a `ValueError`; factorial designs are two-way ANOVA
+on independent groups, so use `paired=False` for them.
 
 For two or more factors, Tukey HSD runs on the factor combinations when any
 ANOVA term, a main effect or the interaction, has `p < alpha`. The result
