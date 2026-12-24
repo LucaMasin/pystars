@@ -907,6 +907,83 @@ class TestSelectionFormattingLayout:
         errorbar_top = ax.transData.transform((0.0, max(errorbar_top_values)))[1]
         assert bracket_top > errorbar_top
 
+    def test_bracket_clears_taller_unmapped_bar_between_endpoints(self):
+        fig, ax = plt.subplots()
+        ax.bar(list("abc"), [1.0, 10.0, 1.0])
+        comparison = pd.DataFrame({"A": ["a"], "B": ["c"], "p": [0.001]})
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            comparison_table=comparison,
+        )
+        fig.canvas.draw()
+        lines, _ = _annotation_artists(ax)
+        bracket_top = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        middle_bar_top = ax.transData.transform((0.0, 10.0))[1]
+        assert bracket_top > middle_bar_top
+
+    def test_bracket_clears_intermediate_points_and_error_bars(self):
+        fig, ax = plt.subplots()
+        ax.errorbar(
+            [0.0, 1.0, 2.0],
+            [1.0, 10.0, 1.0],
+            yerr=[0.2, 2.0, 0.2],
+            fmt="o",
+            capsize=3,
+        )
+        ax.set_xticks([0.0, 1.0, 2.0], list("abc"))
+        comparison = pd.DataFrame({"A": ["a"], "B": ["c"], "p": [0.001]})
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            comparison_table=comparison,
+        )
+        fig.canvas.draw()
+        lines, _ = _annotation_artists(ax)
+        bracket_top = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        middle_errorbar_top = ax.transData.transform((0.0, 12.0))[1]
+        assert bracket_top > middle_errorbar_top
+
+    def test_bracket_clears_intermediate_raw_points(self):
+        fig, ax = plt.subplots()
+        for x, y in zip([0.0, 1.0, 2.0], [1.0, 10.0, 1.0], strict=True):
+            ax.scatter([x], [y])
+        ax.set_xticks([0.0, 1.0, 2.0], list("abc"))
+        comparison = pd.DataFrame({"A": ["a"], "B": ["c"], "p": [0.001]})
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            comparison_table=comparison,
+        )
+        fig.canvas.draw()
+        lines, _ = _annotation_artists(ax)
+        bracket_top = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        middle_point_top = ax.transData.transform((0.0, 10.0))[1]
+        assert bracket_top > middle_point_top
+
+    def test_bracket_clears_taller_intermediate_hue_bar(self):
+        sns = pytest.importorskip("seaborn")
+        df = pd.DataFrame(
+            {
+                "x": ["a", "a", "b", "b", "c", "c"],
+                "h": ["h1", "h2"] * 3,
+                "y": [1.0, 1.0, 1.0, 10.0, 1.0, 1.0],
+            }
+        )
+        fig, ax = plt.subplots()
+        sns.barplot(data=df, x="x", y="y", hue="h", ax=ax)
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            groups=("a::h1", "c::h1"),
+            label_map={"a::h1": ("a", "h1"), "c::h1": ("c", "h1")},
+        )
+        fig.canvas.draw()
+        lines, _ = _annotation_artists(ax)
+        bracket_top = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        middle_bar_top = ax.transData.transform((0.0, 10.0))[1]
+        assert bracket_top > middle_bar_top
+
     def test_existing_artists_unchanged(self):
         fig, ax = plt.subplots()
         bars = ax.bar(["a", "b", "c"], [1.0, 2.0, 3.0])
@@ -945,6 +1022,31 @@ class TestCompactLettersAndValidation:
         assert a_letters.isdisjoint(c_letters)
         assert a_letters & b_letters
         assert b_letters & c_letters
+
+    def test_letter_mode_clears_taller_sibling_hue_bar(self):
+        sns = pytest.importorskip("seaborn")
+        df = pd.DataFrame(
+            {
+                "x": ["a", "a", "b", "b"],
+                "h": ["h1", "h2", "h1", "h2"],
+                "y": [1.0, 10.0, 1.0, 1.0],
+            }
+        )
+        fig, ax = plt.subplots()
+        sns.barplot(data=df, x="x", y="y", hue="h", ax=ax)
+        result = _posthoc_pairwise_result([("a::h1", "b::h1", 0.2)])
+        ps.annotate_significance(
+            ax,
+            result,
+            label_map={"a::h1": ("a", "h1"), "b::h1": ("b", "h1")},
+            mode="letters",
+            comparisons="all",
+        )
+        fig.canvas.draw()
+        _, texts = _annotation_artists(ax)
+        renderer = fig.canvas.get_renderer()
+        a_text = min(texts, key=lambda t: t.get_position()[0])
+        assert a_text.get_window_extent(renderer).ymin > ax.transData.transform((0.0, 10.0))[1]
 
     def test_letter_mode_rejects_significant(self):
         fig, ax = plt.subplots()
