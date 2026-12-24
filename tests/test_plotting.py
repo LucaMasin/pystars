@@ -1462,6 +1462,144 @@ class TestCompactLettersAndValidation:
         with pytest.raises(ValueError, match="a.*c|c.*a|missing"):
             ps.annotate_significance(ax, result, mode="letters", comparisons="all")
 
+    @pytest.mark.parametrize("mode", ["stars", "letters"])
+    def test_reserved_line_kws_rejected_in_all_modes(self, mode):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax)
+        with pytest.raises(ValueError, match="(?i)reserved|line_kws|xdata"):
+            ps.annotate_significance(
+                ax,
+                _direct_two_group_result(0.001),
+                groups=("ctrl", "trt"),
+                mode=mode,
+                comparisons="all",
+                line_kws={"xdata": [1]},
+            )
+
+    @pytest.mark.parametrize("mode", ["stars", "letters"])
+    @pytest.mark.parametrize("kind", ["line", "text"])
+    def test_invalid_style_key_raises_valueerror_atomically(self, mode, kind):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax)
+        original_ylim = ax.get_ylim()
+        before_lines = len(ax.lines)
+        before_texts = len(ax.texts)
+        with pytest.raises(ValueError, match="(?i)bogus|line_kws|text_kws|unsupported|key"):
+            ps.annotate_significance(
+                ax,
+                _direct_two_group_result(0.001),
+                groups=("ctrl", "trt"),
+                mode=mode,
+                comparisons="all",
+                **{f"{kind}_kws": {"bogus": 1}},
+            )
+        assert ax.get_ylim() == pytest.approx(original_ylim)
+        lines, texts = _annotation_artists(ax)
+        assert lines == [] and texts == []
+        assert len(ax.lines) == before_lines
+        assert len(ax.texts) == before_texts
+
+    def test_line_kws_accepts_matplotlib_line_properties(self):
+        import matplotlib.patheffects as patheffects
+
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax)
+        effects = [patheffects.withStroke(linewidth=2)]
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            groups=("ctrl", "trt"),
+            line_kws={
+                "lw": 2,
+                "ls": "--",
+                "clip_on": False,
+                "solid_capstyle": "round",
+                "path_effects": effects,
+            },
+        )
+        lines, _ = _annotation_artists(ax)
+        assert lines[0].get_linewidth() == 2
+        assert lines[0].get_linestyle() == "--"
+        assert lines[0].get_clip_on() is False
+        assert lines[0].get_solid_capstyle() == "round"
+        assert len(lines[0].get_path_effects()) == len(effects)
+
+    def test_text_kws_accepts_matplotlib_text_properties(self):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax)
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            groups=("ctrl", "trt"),
+            text_kws={
+                "weight": "bold",
+                "size": 14,
+                "bbox": {"facecolor": "yellow"},
+                "family": "DejaVu Sans",
+            },
+        )
+        _, texts = _annotation_artists(ax)
+        text = texts[0]
+        assert text.get_fontweight() == "bold"
+        assert text.get_fontsize() == 14
+        assert text.get_bbox_patch() is not None
+        assert "DejaVu Sans" in text.get_fontfamily()
+
+    def test_unhashable_label_map_value_raises_valueerror(self):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax)
+        with pytest.raises(ValueError, match="(?i)label_map|hash|scalar|tuple"):
+            ps.annotate_significance(
+                ax,
+                _direct_two_group_result(0.001),
+                groups=("ctrl", "trt"),
+                label_map={"ctrl": ["x"], "trt": "trt"},
+            )
+
+    def test_unused_tuple_label_map_entry_does_not_break_identity_mapping(self):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax, heights=(1.0, 2.0), labels=("a", "c"))
+        table = pd.DataFrame({"A": ["a"], "B": ["c"], "p": [0.001]})
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            comparison_table=table,
+            label_map={"a": "a", "zz": ("x", "h")},
+        )
+        lines, _ = _annotation_artists(ax)
+        assert len(lines) == 1
+
+    def test_shared_child_result_is_not_a_cycle(self):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax)
+        child = TestResult(test_name="leaf", statistic=1.0, p_value=0.5, effect_size={})
+        parent = TestResult(
+            test_name="root",
+            statistic=1.0,
+            p_value=0.01,
+            effect_size={},
+            posthoc=[child, child],
+        )
+        ps.annotate_significance(ax, parent, groups=("ctrl", "trt"))
+        lines, _ = _annotation_artists(ax)
+        assert len(lines) == 1
+
+    def test_real_posthoc_cycle_still_raises(self):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax)
+        node = TestResult(test_name="root", statistic=1.0, p_value=0.01, effect_size={})
+        node.posthoc = node
+        with pytest.raises(ValueError, match="(?i)cycle"):
+            ps.annotate_significance(ax, node, groups=("ctrl", "trt"))
+
+    def test_multicolored_point_collection_error_suggests_dodge(self):
+        fig, ax = plt.subplots()
+        collection = ax.scatter([0.0, 1.0], [1.0, 2.0])
+        collection.set_facecolors(["C0", "C1"])
+        ax.set_xticks([0.0, 1.0], ["a", "b"])
+        with pytest.raises(ValueError, match="dodge=True"):
+            ps.annotate_significance(ax, _direct_two_group_result(0.001), groups=("a", "b"))
+
     @pytest.mark.parametrize(
         "bad_p",
         ["not_a_number", None],

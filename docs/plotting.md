@@ -115,6 +115,11 @@ labels in `mode="letters"`. The visual direction ("up" or "down") stays
 consistent on linear, log, and inverted axes because the offset applies in
 display space.
 
+`line_kws` and `text_kws` accept Matplotlib `Line2D` and `Text` properties;
+reserved geometry keys and invalid properties raise `ValueError` before the
+call draws anything or changes the y limits. `label_map` values must be
+hashable scalars or two-item tuples.
+
 Brackets are placed greedily above their local data and above any previously
 placed bracket or label whose x interval intersects them, so intersecting
 annotations never collide at the same height. Brackets and compact-letter

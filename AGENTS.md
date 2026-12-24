@@ -182,7 +182,9 @@ Key contracts:
 
 - A caller-supplied `comparison_table` overrides everything else. Without
   one, the resolver walks `result.pairwise` and recurses into `result.posthoc`,
-  which can be a `TestResult` or a list of `TestResult`s. It rejects cycles.
+  which can be a `TestResult` or a list of `TestResult`s. Cycle detection
+  tracks only the active traversal stack, so the same child result listed
+  twice is allowed while a real cycle raises.
 - For tables, when `p_column="auto"`, use `p_adjusted` if the column is present
   and non-null; otherwise use `p`. Treat `(A, B)` and `(B, A)` as the same
   unordered pair. Duplicates within or across tables raise an error.
@@ -198,8 +200,10 @@ Key contracts:
   levels.
 - Tuple entries in `label_map` such as `(x_category, hue_category)` target a
   specific dodged cell on a Seaborn hue plot. Scalar entries target one x tick.
-  A `label_map` must map distinct selected groups to distinct visual targets;
-  merging two selected groups raises `ValueError` in bracket and letter modes.
+  Values must be hashable scalars or two-item tuples. A `label_map` must map
+  distinct selected groups to distinct visual targets; merging two selected
+  groups raises `ValueError` in bracket and letter modes. Unused entries,
+  including tuple entries, do not change resolution for selected groups.
 - Scalar targets always use the exact x-tick center. For tuple targets, the
   resolver checks in order: a matching vertical bar, a summary marker, a
   filled polygon such as a violin body, a vertical error-bar stem, then the
@@ -245,8 +249,12 @@ Key contracts:
   and never mutates global `rcParams`.
 - Reject horizontal `BarContainer`, polar or 3-D axes, non-`Axes` objects, bad
   `mode`, `bracket`, or `alpha`, bad table schemas, non-finite p-values,
-  out-of-range p-values, self-pairs, and duplicate unordered pairs. When in
-  doubt, raise a `ValueError` with a message that tells the caller what to do.
+  out-of-range p-values, self-pairs, and duplicate unordered pairs. Validate
+  `line_kws` and `text_kws` by applying them to throwaway `Line2D` and `Text`
+  objects and convert Matplotlib errors to `ValueError`, including reserved
+  keys in letter mode, and reject unhashable `label_map` values before drawing
+  anything or changing limits. When in doubt, raise a `ValueError` with a
+  message that tells the caller what to do.
 
 ### Adding a new test
 
