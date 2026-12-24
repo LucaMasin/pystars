@@ -158,6 +158,13 @@ or zero-variance checks also carry `note`.
 columns; list values such as `CI95%` expand into `CI95%_0`, `CI95%_1`. The
 module-level `to_dataframe()` concatenates several results with a column union.
 
+Post-hoc pairwise tables record p-value adjustment provenance in a `p_adjust`
+column (`"tukey"`, `"games-howell"`, Dunn's method, or `"none"`).
+`adjust_pairwise` emits a `UserWarning` when that column names a method other
+than `"none"`, and stays silent for arbitrary user tables without it.
+`adjust_results` adjusts only primary result p-values, never nested post-hoc
+tables.
+
 ### Pytest collection gotchas
 
 - `TestResult` is a dataclass whose name starts with `Test`. It sets

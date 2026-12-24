@@ -110,6 +110,12 @@ pystars.posthoc_games_howell(df, value="length", group="group")
 pystars.posthoc_dunn(df, value="length", group="group", p_adjust="holm")
 ```
 
+Tukey and Games-Howell p-values are already adjusted for multiple comparisons.
+Dunn's test is adjusted by default (`p_adjust="holm"`); pass `p_adjust=None`
+for unadjusted p-values. Each post-hoc pairwise table records this provenance
+in a `p_adjust` column (`"tukey"`, `"games-howell"`, the Dunn adjustment
+method, or `"none"`).
+
 ## Long and wide data formats
 
 PyStars accepts both long and wide data formats. You declare the format
@@ -179,6 +185,15 @@ table = pystars.to_dataframe(results, p_adjust="fdr_bh")
 
 Use `pystars.adjust_pairwise(...)` to apply the same correction helpers to an
 arbitrary pairwise comparison table with a p-value column.
+
+`adjust_pairwise(...)` warns with a `UserWarning` when the input table's
+`p_adjust` column shows that its p-values are already multiplicity-adjusted
+(Tukey, Games-Howell, or Dunn unless `p_adjust="none"`). Passing such a table
+adjusts the p-values a second time, so pass unadjusted p-values or use the
+post-hoc table as-is. Arbitrary user tables without a `p_adjust` column are
+adjusted without a warning. `adjust_results(...)` corrects the primary
+`p_value` of each result you pass; it does not change nested post-hoc results
+or their pairwise p-values.
 
 ## Rich printing
 

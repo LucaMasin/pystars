@@ -6,6 +6,13 @@ All notable changes to PyStars are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `adjust_pairwise()` now emits a `UserWarning` when the input p-value column
+  is already multiplicity-adjusted, using the `p_adjust` provenance column now
+  recorded by Tukey, Games-Howell, and Dunn post-hoc tables. Unadjusted Dunn
+  tables (`p_adjust=None`) and arbitrary user tables do not warn.
+
 ### Fixed
 
 - Zero-variance samples are treated as not assessable for normality, so the
