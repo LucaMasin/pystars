@@ -11,6 +11,13 @@ All notable changes to PyStars are recorded here. The format follows
 - Significance brackets and compact-letter labels now clear all rendered data
   artists across the annotated x interval, including unmapped categories and
   sibling hue cells.
+- Significance brackets and compact-letter labels now stay inside the axes
+  after y-limit expansion on linear, log, and inverted axes, including with
+  `y_offset`, constrained or tight layout, and multi-level stacks. Expansion
+  keeps at least 40% of the axes height for data, adds no extra headroom for
+  zero `y_offset`, and draws tall stacks with a `UserWarning` when they
+  overflow above the axes. Greedy bracket placement keeps intersecting
+  brackets and labels separated by a full level step at any data height.
 
 ## [0.1.0] - 2026-12-18
 

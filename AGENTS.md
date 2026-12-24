@@ -187,10 +187,20 @@ Key contracts:
   so the draw finalizes swarm placement. PyStars tags the artists it creates
   with `gid="pystars_annotation"` so a later call never treats them as data
   geometry.
-- The layout uses display-space y geometry. It places brackets in pixels above
-  the rendered top of each comparison's x interval and assigns levels with a
-  greedy closed-interval algorithm. Y-limit expansion preserves the original
-  direction, so inverted y axes stay inverted.
+- The layout places brackets greedily in sorted x-interval order. Each bracket
+  sits above the rendered data in its closed x interval and above every
+  previously placed bracket whose closed x interval intersects it, clearing
+  that bracket and label by at least a full level step. Disjoint brackets may
+  use different heights based on their local data. The layout then expands the
+  visual top y limit so the complete annotation stack fits inside the axes
+  while keeping at least 40% of the axes height for plotted data, and finally
+  measures the data and places brackets and labels in the final display-space
+  mapping. `y_offset` adds headroom only when it is positive; zero adds no
+  extra headroom. This preserves the axis direction on inverted linear and log
+  scales. If the stack does not fit in the remaining 60% of axes height,
+  expansion is capped at the 40% data visibility floor, annotations are drawn
+  overflowing above the axes, and a `UserWarning` suggests a taller figure or
+  fewer comparisons.
 - Letter mode requires `comparisons="all"` and a complete undirected pairwise
   graph. Missing pairs raise an error naming them.
 - By default, labels use four significant figures or scientific notation.
