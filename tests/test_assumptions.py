@@ -98,6 +98,54 @@ class TestNormalityInternal:
         with pytest.raises(ValueError, match="subject"):
             _check_normality(data, paired=True)
 
+    def test_constant_group_skips_normality_as_zero_variance(self):
+        rng = np.random.default_rng(0)
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 8 + ["b"] * 8,
+                "length": np.concatenate([np.zeros(8), rng.normal(5, 1, 8)]),
+            }
+        )
+        data = normalize_data(df, value="length", group="group")
+        result = _check_normality(data)
+        assert math.isnan(result["statistic"])
+        assert math.isnan(result["p"])
+        assert result["passed"] is False
+        assert result["note"] == "skipped: zero variance"
+        assert result["per_group"] is not None
+        assert result["per_group"]["p"].isna().all()
+
+    def test_paired_constant_differences_skip_normality_as_zero_variance(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre"] * 5 + ["post"] * 5,
+                "subject": [f"s{i}" for i in range(5)] * 2,
+                "length": [10.0, 12.0, 14.0, 16.0, 18.0] + [15.0, 17.0, 19.0, 21.0, 23.0],
+            }
+        )
+        data = normalize_data(df, value="length", group="group", subject="subject")
+        result = _check_normality(data, paired=True)
+        assert math.isnan(result["statistic"])
+        assert math.isnan(result["p"])
+        assert result["passed"] is False
+        assert result["note"] == "skipped: zero variance"
+        assert result["per_group"] is None
+
+    def test_paired_constant_differences_with_float_noise_skip_normality(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre"] * 5 + ["post"] * 5,
+                "subject": [f"s{i}" for i in range(5)] * 2,
+                "length": [0.0, 0.1, 0.2, 0.3, 0.4] + [1.0, 1.1, 1.2, 1.3, 1.4],
+            }
+        )
+        data = normalize_data(df, value="length", group="group", subject="subject")
+        result = _check_normality(data, paired=True)
+        assert math.isnan(result["statistic"])
+        assert math.isnan(result["p"])
+        assert result["passed"] is False
+        assert result["note"] == "skipped: zero variance"
+
     def test_small_n_treated_as_nonnormal(self, rng):
         """Very small samples (<3) should be treated as non-normal."""
         df = pd.DataFrame({"group": ["wt"] * 2 + ["mut"] * 2, "length": [1.0, 2.0, 3.0, 4.0]})
@@ -206,6 +254,23 @@ class TestPublicAPI:
         assert result.extra is not None
         # With alpha=0.999 almost everything is rejected
         assert result.extra["alpha"] == 0.999
+
+    def test_check_normality_zero_variance_public_result(self):
+        df = pd.DataFrame(
+            {
+                "group": ["wt"] * 8 + ["mut"] * 8,
+                "length": [0.0] * 8 + list(np.arange(1.0, 9.0)),
+            }
+        )
+        result = check_normality(df, value="length", group="group")
+        assert math.isnan(result.statistic)
+        assert math.isnan(result.p_value)
+        assert result.extra is not None
+        assert result.extra["passed"] is False
+        assert result.extra["note"] == "skipped: zero variance"
+        summary = result.summary()
+        assert "N/A" in summary
+        assert "nan" not in summary.lower()
 
     def test_check_normality_small_n_public_result(self):
         df = pd.DataFrame({"group": ["wt"] * 2 + ["mut"] * 2, "length": [1.0, 2.0, 3.0, 4.0]})

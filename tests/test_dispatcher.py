@@ -249,6 +249,50 @@ class TestTwoGroupDispatch:
         result = test(df, value="value", group="group")
         assert result.test_name == "Mann-Whitney U test"
 
+    def test_constant_group_routes_to_mann_whitney(self):
+        rng = np.random.default_rng(11)
+        df = pd.DataFrame(
+            {
+                "group": ["A"] * 8 + ["B"] * 8,
+                "value": np.concatenate([np.zeros(8), rng.normal(5, 1, 8)]),
+            }
+        )
+        result = test(df, value="value", group="group")
+        assert result.test_name == "Mann-Whitney U test"
+        assert result.assumptions is not None
+        assert result.assumptions["normality"]["note"] == "skipped: zero variance"
+        assert math.isnan(result.assumptions["normality"]["p"])
+        assert result.p_value < 0.05
+
+    def test_two_constant_groups_route_to_mann_whitney(self):
+        df = pd.DataFrame({"group": ["A"] * 8 + ["B"] * 8, "value": [0.0] * 8 + [1.0] * 8})
+        result = test(df, value="value", group="group")
+        assert result.test_name == "Mann-Whitney U test"
+
+    def test_paired_constant_differences_route_to_wilcoxon(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre"] * 5 + ["post"] * 5,
+                "subject": [f"s{i}" for i in range(5)] * 2,
+                "value": [10.0, 12.0, 14.0, 16.0, 18.0] + [15.0, 17.0, 19.0, 21.0, 23.0],
+            }
+        )
+        result = test(df, value="value", group="group", subject="subject", paired=True)
+        assert result.test_name == "Wilcoxon signed-rank test"
+        assert result.assumptions is not None
+        assert result.assumptions["normality"]["note"] == "skipped: zero variance"
+
+    def test_paired_noisy_constant_differences_route_to_wilcoxon(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre"] * 5 + ["post"] * 5,
+                "subject": [f"s{i}" for i in range(5)] * 2,
+                "value": [0.0, 0.1, 0.2, 0.3, 0.4] + [1.0, 1.1, 1.2, 1.3, 1.4],
+            }
+        )
+        result = test(df, value="value", group="group", subject="subject", paired=True)
+        assert result.test_name == "Wilcoxon signed-rank test"
+
     def test_single_group_raises_clear_error(self):
         df = pd.DataFrame({"group": ["wt", "wt"], "value": [1.0, 2.0]})
         with pytest.raises(ValueError, match="at least 2 groups"):
@@ -284,6 +328,27 @@ class TestManyGroupDispatch:
         assert result.posthoc is not None
         assert isinstance(result.posthoc, TestResult)
         assert result.posthoc.test_name == "Dunn's test"
+
+    def test_zero_variance_group_routes_to_kruskal_and_ignores_shift(self):
+        rng = np.random.default_rng(1)
+        groups = {"A": np.zeros(8), "B": rng.normal(5, 1, 8), "C": rng.normal(10, 2, 8)}
+        p_values = []
+        for shift in (0, 1, 100):
+            df = pd.DataFrame(
+                [
+                    {"group": name, "value": value + shift}
+                    for name, values in groups.items()
+                    for value in values
+                ]
+            )
+            result = test(df, value="value", group="group")
+            assert result.test_name == "Kruskal-Wallis test"
+            assert result.assumptions is not None
+            assert result.assumptions["normality"]["note"] == "skipped: zero variance"
+            p_values.append(result.p_value)
+        assert p_values[0] < 0.05
+        assert p_values[1] == pytest.approx(p_values[0])
+        assert p_values[2] == pytest.approx(p_values[0])
 
     def test_nonsig_anova_no_posthoc(self, three_same_mean):
         result = test(three_same_mean, value="value", group="group")
@@ -449,6 +514,26 @@ class TestAssumptionsAttached:
         table = result.to_dataframe()
         assert pd.isna(table.loc[0, "normality_p"])
         assert table.loc[0, "normality_note"] == "skipped: n < 3"
+
+    def test_zero_variance_normality_skipped_display_and_export(self):
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 8 + ["b"] * 8,
+                "value": [0.0] * 8 + list(np.arange(1.0, 9.0)),
+            }
+        )
+        result = test(df, value="value", group="group")
+        assert result.assumptions is not None
+        norm = result.assumptions["normality"]
+        assert math.isnan(norm["statistic"])
+        assert math.isnan(norm["p"])
+        assert norm["passed"] is False
+        assert norm["note"] == "skipped: zero variance"
+        summary = result.summary()
+        assert "normality (shapiro): p=N/A (not assessed)" in summary
+        table = result.to_dataframe()
+        assert pd.isna(table.loc[0, "normality_p"])
+        assert table.loc[0, "normality_note"] == "skipped: zero variance"
 
 
 class TestWideFormat:
