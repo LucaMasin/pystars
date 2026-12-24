@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterable
 from copy import deepcopy
 from typing import Any
@@ -103,7 +104,8 @@ def adjust_results(
 
     By default, the input results and their nested data are deep-copied before
     correction. Use ``inplace=True`` to update the supplied list and result
-    objects directly.
+    objects directly. Correction applies to each result's primary ``p_value``;
+    nested ``posthoc`` results and their pairwise p-values are left unchanged.
 
     Parameters
     ----------
@@ -165,6 +167,10 @@ def adjust_pairwise(
 
     The input table is expected to contain one p-value per comparison. All
     existing columns are preserved and four correction columns are appended.
+    When the table has a ``p_adjust`` column recording a method other than
+    ``"none"`` (as the Tukey, Games-Howell, and Dunn post-hoc tables do), a
+    ``UserWarning`` is issued because those p-values are already adjusted.
+    Arbitrary user tables without that column are adjusted silently.
 
     Parameters
     ----------
@@ -203,6 +209,21 @@ def adjust_pairwise(
     """
     if p_col not in pairwise.columns:
         raise ValueError(f"p_col must name an existing p-value column, got {p_col!r}.")
+
+    if "p_adjust" in pairwise.columns and _validate_method(method) != "none":
+        provenance = pairwise["p_adjust"].dropna().astype(str)
+        adjusted_by = sorted(
+            {value for value in provenance if value.strip().lower() not in {"", "none"}}
+        )
+        if adjusted_by:
+            labels = ", ".join(repr(value) for value in adjusted_by)
+            warnings.warn(
+                f"input p-values in column {p_col!r} are already multiplicity-adjusted "
+                f"(p_adjust={labels}). adjust_pairwise will adjust them a second time; "
+                "pass unadjusted p-values to avoid over-correction.",
+                UserWarning,
+                stacklevel=2,
+            )
 
     target = pairwise if inplace else pairwise.copy()
     adjusted = adjust_pvalues(target[p_col].to_list(), method=method, alpha=alpha)
