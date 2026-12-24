@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -101,6 +103,23 @@ def _summary_marker_lines(ax):
         and len(line.get_xdata()) > 0
         and len(line.get_xdata()) == len(line.get_ydata())
     ]
+
+
+def _assert_annotations_inside_axes(fig, ax):
+    """Assert annotation lines and text boxes lie within the axes box."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    ax_bbox = ax.bbox
+    lines, texts = _annotation_artists(ax)
+    assert lines or texts
+    for line in lines:
+        points = ax.transData.transform(np.column_stack([line.get_xdata(), line.get_ydata()]))
+        assert points[:, 1].min() >= ax_bbox.y0 - 1e-6
+        assert points[:, 1].max() <= ax_bbox.y1 + 1e-6
+    for text in texts:
+        bbox = text.get_window_extent(renderer)
+        assert bbox.y0 >= ax_bbox.y0 - 1e-6
+        assert bbox.y1 <= ax_bbox.y1 + 1e-6
 
 
 class _CollidingLabel:
@@ -838,18 +857,20 @@ class TestSelectionFormattingLayout:
         for label_top, next_bracket_y in zip(label_tops, bracket_ys[1:], strict=False):
             assert label_top < next_bracket_y
 
-    def test_disjoint_pairs_share_a_level(self):
+    def test_disjoint_pairs_clear_their_local_data(self):
         fig, ax = plt.subplots()
         _draw_simple_bar(ax, heights=(1.0, 2.0, 3.0, 4.0), labels=("a", "b", "c", "d"))
         result = _posthoc_pairwise_result(
             [("a", "b", 0.01), ("c", "d", 0.01)],
         )
         ps.annotate_significance(ax, result)
+        fig.canvas.draw()
         lines, _ = _annotation_artists(ax)
-        # Disjoint spans should share the same top level.
-        y_a = lines[0].get_ydata()[0]
-        y_c = lines[1].get_ydata()[0]
-        assert y_a == pytest.approx(y_c, rel=1e-6)
+        y_ab = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        y_cd = ax.transData.transform((0.0, lines[1].get_ydata()[0]))[1]
+        assert y_ab > ax.transData.transform((0.0, 2.0))[1]
+        assert y_cd > ax.transData.transform((0.0, 4.0))[1]
+        assert y_ab < y_cd
 
     def test_log_scale_y_axis(self):
         fig, ax = plt.subplots()
@@ -996,6 +1017,234 @@ class TestSelectionFormattingLayout:
         # Bar heights must remain unchanged
         after_heights = [b.get_height() for b in bars]
         assert before_heights == after_heights
+
+
+# ================================================== y-headroom and fitting
+
+
+class TestHeadroom:
+    def test_all_pairwise_brackets_stay_inside_axes(self):
+        fig, ax = plt.subplots()
+        ax.bar(list("abcd"), [1.0, 2.0, 3.0, 4.0])
+        table = pd.DataFrame([{"A": a, "B": b, "p": 0.001} for a, b in _combinations("abcd")])
+        ps.annotate_significance(ax, _direct_two_group_result(0.001), comparison_table=table)
+        _assert_annotations_inside_axes(fig, ax)
+
+    def test_inverted_brackets_stay_inside_axes(self):
+        fig, ax = plt.subplots()
+        ax.bar(list("abcd"), [1.0, 2.0, 3.0, 4.0])
+        ax.invert_yaxis()
+        table = pd.DataFrame([{"A": a, "B": b, "p": 0.001} for a, b in _combinations("abcd")])
+        ps.annotate_significance(ax, _direct_two_group_result(0.001), comparison_table=table)
+        _assert_annotations_inside_axes(fig, ax)
+
+    def test_log_brackets_stay_inside_axes(self):
+        fig, ax = plt.subplots()
+        ax.bar(list("abcd"), [1.0, 10.0, 100.0, 1000.0])
+        ax.set_yscale("log")
+        table = pd.DataFrame([{"A": a, "B": b, "p": 0.001} for a, b in _combinations("abcd")])
+        ps.annotate_significance(ax, _direct_two_group_result(0.001), comparison_table=table)
+        _assert_annotations_inside_axes(fig, ax)
+
+    def test_inverted_log_bars_from_zero_stay_inside_axes(self):
+        fig, ax = plt.subplots()
+        ax.bar(list("ab"), [10.0, 100.0])
+        ax.set_yscale("log")
+        ax.invert_yaxis()
+        ps.annotate_significance(ax, _direct_two_group_result(0.001), groups=("a", "b"))
+        _assert_annotations_inside_axes(fig, ax)
+
+    def test_positive_y_offset_stays_inside_axes(self):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax)
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            groups=("ctrl", "trt"),
+            y_offset=18,
+        )
+        _assert_annotations_inside_axes(fig, ax)
+
+    def test_many_levels_stay_inside_axes(self):
+        fig, ax = plt.subplots()
+        labels = list("abcde")
+        ax.bar(labels, [1.0, 2.0, 3.0, 4.0, 5.0])
+        table = pd.DataFrame([{"A": a, "B": b, "p": 0.001} for a, b in _combinations(labels)])
+        ps.annotate_significance(ax, _direct_two_group_result(0.001), comparison_table=table)
+        _assert_annotations_inside_axes(fig, ax)
+
+    @pytest.mark.parametrize("n", [6, 7])
+    def test_tall_stack_warns_and_keeps_data_visible(self, n):
+        fig, ax = plt.subplots()
+        labels = list("abcdefgh"[:n])
+        ax.bar(labels, [float(i) for i in range(1, n + 1)])
+        table = pd.DataFrame([{"A": a, "B": b, "p": 0.001} for a, b in _combinations(labels)])
+        with pytest.warns(UserWarning, match="(?i)taller figure|fewer comparisons"):
+            ps.annotate_significance(ax, _direct_two_group_result(0.001), comparison_table=table)
+        fig.canvas.draw()
+        lines, texts = _annotation_artists(ax)
+        assert len(lines) == n * (n - 1) // 2
+        assert texts
+        data_top = ax.transData.transform((0.0, float(n)))[1]
+        fraction = (data_top - ax.bbox.y0) / (ax.bbox.y1 - ax.bbox.y0)
+        assert fraction >= 0.4 - 1e-3
+
+    def test_zero_y_offset_does_not_reserve_extra_headroom(self):
+        fig, ax = plt.subplots()
+        _draw_simple_bar(ax)
+        ps.annotate_significance(ax, _direct_two_group_result(0.001), groups=("ctrl", "trt"))
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        lines, texts = _annotation_artists(ax)
+        line_top = max(
+            ax.transData.transform(np.column_stack([line.get_xdata(), line.get_ydata()]))[
+                :, 1
+            ].max()
+            for line in lines
+        )
+        text_top = max(text.get_window_extent(renderer).y1 for text in texts)
+        assert ax.bbox.y1 - max(line_top, text_top) <= 10.0
+
+    @pytest.mark.parametrize("pattern", ["rising", "falling", "random", "uneven"])
+    @pytest.mark.parametrize("scale", ["linear", "log", "inverted"])
+    @pytest.mark.parametrize("mode", ["stars", "pvalue"])
+    def test_all_pairwise_brackets_and_labels_never_overlap(self, pattern, scale, mode):
+        def heights_for(n):
+            if pattern == "rising":
+                return [float(i) for i in range(1, n + 1)]
+            if pattern == "falling":
+                return [float(i) for i in range(n, 0, -1)]
+            if pattern == "random":
+                return list(np.random.default_rng(100 + n).uniform(1.0, 10.0, size=n))
+            return [1.0 if i % 2 == 0 else 10.0 for i in range(n)]
+
+        for n in range(2, 9):
+            labels = list("abcdefgh"[:n])
+            heights = heights_for(n)
+            fig, ax = plt.subplots()
+            ax.bar(labels, heights)
+            if scale == "log":
+                ax.set_yscale("log")
+            elif scale == "inverted":
+                ax.invert_yaxis()
+            table = pd.DataFrame([{"A": a, "B": b, "p": 0.001} for a, b in _combinations(labels)])
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                ps.annotate_significance(
+                    ax,
+                    _direct_two_group_result(0.001),
+                    comparison_table=table,
+                    mode=mode,
+                )
+            fig.canvas.draw()
+            renderer = fig.canvas.get_renderer()
+            lines, texts = _annotation_artists(ax)
+            assert len(lines) == len(texts) == n * (n - 1) // 2
+
+            line_geom = []
+            text_geom = []
+            for line, text in zip(lines, texts, strict=True):
+                xy = line.get_transform().transform(line.get_xydata())
+                x0, x1 = float(xy[:, 0].min()), float(xy[:, 0].max())
+                y1 = float(xy[:, 1].max())
+                data_x = np.asarray(line.get_xdata(), dtype=float)
+                bbox = text.get_window_extent(renderer)
+                line_geom.append((x0, x1, y1, data_x.min(), data_x.max()))
+                text_geom.append((x0, x1, bbox))
+
+            for i in range(len(line_geom)):
+                x0_i, x1_i, top_i, data_left_i, data_right_i = line_geom[i]
+                # Bracket clears every bar in its own x interval.
+                data_top = float("-inf")
+                for index in range(n):
+                    if data_left_i - 1e-9 <= index <= data_right_i + 1e-9:
+                        ys = [heights[index]] if scale == "log" else [0.0, heights[index]]
+                        for y in ys:
+                            data_top = max(data_top, ax.transData.transform((float(index), y))[1])
+                assert top_i > data_top
+
+                # The bracket is above its own label with a gap.
+                assert text_geom[i][2].y0 > top_i - 1e-6
+                for j in range(i + 1, len(line_geom)):
+                    x0_j, x1_j, top_j, _, _ = line_geom[j]
+                    x_overlap = x0_i <= x1_j + 1e-6 and x0_j <= x1_i + 1e-6
+                    if not x_overlap:
+                        continue
+                    lower, upper = (i, j) if top_i <= top_j else (j, i)
+                    lower_top = line_geom[lower][2]
+                    upper_top = line_geom[upper][2]
+                    lower_bbox = text_geom[lower][2]
+                    assert upper_top - lower_top >= lower_bbox.height + 12.0 - 0.5
+                    assert upper_top >= lower_bbox.y1 + 1.0
+
+                # No text box overlaps any other text box.
+                for j in range(i + 1, len(text_geom)):
+                    bb_i = text_geom[i][2]
+                    bb_j = text_geom[j][2]
+                    overlap = (
+                        bb_i.x0 < bb_j.x1 - 1e-6
+                        and bb_j.x0 < bb_i.x1 - 1e-6
+                        and bb_i.y0 < bb_j.y1 - 1e-6
+                        and bb_j.y0 < bb_i.y1 - 1e-6
+                    )
+                    assert not overlap
+
+                # No bracket line passes through another label.
+                for j in range(len(text_geom)):
+                    if j == i:
+                        continue
+                    bb_j = text_geom[j][2]
+                    line_intersects = (
+                        x0_i <= bb_j.x1 - 1e-6
+                        and bb_j.x0 <= x1_i - 1e-6
+                        and bb_j.y0 - 1e-6 <= top_i <= bb_j.y1 + 1e-6
+                    )
+                    assert not line_intersects
+            plt.close(fig)
+
+    def test_letters_stay_inside_axes(self):
+        fig, ax = plt.subplots()
+        labels = list("abcde")
+        ax.bar(labels, [1.0, 2.0, 3.0, 4.0, 5.0])
+        table = pd.DataFrame([{"A": a, "B": b, "p": 0.001} for a, b in _combinations(labels)])
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            comparison_table=table,
+            mode="letters",
+            comparisons="all",
+        )
+        _assert_annotations_inside_axes(fig, ax)
+
+    def test_letters_with_y_offset_stay_inside_axes(self):
+        fig, ax = plt.subplots()
+        labels = list("abc")
+        ax.bar(labels, [1.0, 2.0, 3.0])
+        table = pd.DataFrame([{"A": a, "B": b, "p": 0.001} for a, b in _combinations(labels)])
+        ps.annotate_significance(
+            ax,
+            _direct_two_group_result(0.001),
+            comparison_table=table,
+            mode="letters",
+            comparisons="all",
+            y_offset=24,
+        )
+        _assert_annotations_inside_axes(fig, ax)
+
+    @pytest.mark.parametrize("layout", ["constrained", "tight"])
+    def test_layout_engines_keep_annotations_inside_axes(self, layout):
+        fig, ax = plt.subplots(layout=layout)
+        ax.set_title("title")
+        ax.bar(list("abcd"), [1.0, 2.0, 3.0, 4.0])
+        table = pd.DataFrame([{"A": a, "B": b, "p": 0.001} for a, b in _combinations("abcd")])
+        ps.annotate_significance(ax, _direct_two_group_result(0.001), comparison_table=table)
+        _assert_annotations_inside_axes(fig, ax)
+
+
+def _combinations(labels):
+    from itertools import combinations
+
+    return list(combinations(labels, 2))
 
 
 # ========================================== compact letter display and validation
@@ -1220,7 +1469,7 @@ class TestCompactLettersAndValidation:
         expected = -10.0 * fig2.dpi / 72.0
         assert (shifted_disp - baseline_disp) == pytest.approx(expected, abs=0.5)
 
-    def test_y_offset_preserves_display_distance_when_headroom_expands(self):
+    def test_y_offset_increases_data_gap_when_headroom_expands(self):
         result = _direct_two_group_result(p=0.01)
 
         fig, ax = plt.subplots()
@@ -1228,17 +1477,23 @@ class TestCompactLettersAndValidation:
         ps.annotate_significance(ax, result, groups=("ctrl", "trt"))
         fig.canvas.draw()
         lines, _ = _annotation_artists(ax)
-        baseline_disp = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        baseline_bracket = ax.transData.transform((0.0, lines[0].get_ydata()[0]))[1]
+        baseline_data = ax.transData.transform((0.0, 4.0))[1]
+        baseline_gap = baseline_bracket - baseline_data
 
         fig2, ax2 = plt.subplots()
         _draw_simple_bar(ax2, heights=(2.0, 4.0))
         ps.annotate_significance(ax2, result, groups=("ctrl", "trt"), y_offset=18)
         fig2.canvas.draw()
         lines2, _ = _annotation_artists(ax2)
-        shifted_disp = ax2.transData.transform((0.0, lines2[0].get_ydata()[0]))[1]
+        shifted_bracket = ax2.transData.transform((0.0, lines2[0].get_ydata()[0]))[1]
+        shifted_data = ax2.transData.transform((0.0, 4.0))[1]
+        shifted_gap = shifted_bracket - shifted_data
 
         expected = 18.0 * fig2.dpi / 72.0
-        assert (shifted_disp - baseline_disp) == pytest.approx(expected, abs=0.5)
+        assert (shifted_gap - baseline_gap) == pytest.approx(expected, abs=0.5)
+        _assert_annotations_inside_axes(fig, ax)
+        _assert_annotations_inside_axes(fig2, ax2)
 
     def test_y_offset_preserves_level_spacing(self):
         fig, ax = plt.subplots()
@@ -1267,6 +1522,7 @@ class TestCompactLettersAndValidation:
 
     def test_y_offset_applies_to_letter_mode(self):
         fig, ax = plt.subplots()
+        ax.set_ylim(0, 50)
         _draw_simple_bar(ax, heights=(1.0, 2.0, 3.0), labels=("a", "b", "c"))
         result = _posthoc_pairwise_result([("a", "b", 0.2), ("b", "c", 0.2), ("a", "c", 0.01)])
         ps.annotate_significance(ax, result, mode="letters", comparisons="all")
@@ -1276,6 +1532,7 @@ class TestCompactLettersAndValidation:
         baseline_tops = sorted(t.get_window_extent(renderer).ymin for t in baseline_texts)
 
         fig2, ax2 = plt.subplots()
+        ax2.set_ylim(0, 50)
         _draw_simple_bar(ax2, heights=(1.0, 2.0, 3.0), labels=("a", "b", "c"))
         ps.annotate_significance(ax2, result, mode="letters", comparisons="all", y_offset=10)
         fig2.canvas.draw()
@@ -1291,6 +1548,7 @@ class TestCompactLettersAndValidation:
         fig, ax = plt.subplots()
         ax.bar(["a", "b"], [10.0, 5.0])
         ax.invert_yaxis()
+        ax.set_ylim(10, -20)
         result = _direct_two_group_result(p=0.01)
         ps.annotate_significance(ax, result, groups=("a", "b"))
         fig.canvas.draw()
@@ -1300,7 +1558,7 @@ class TestCompactLettersAndValidation:
         fig2, ax2 = plt.subplots()
         ax2.bar(["a", "b"], [10.0, 5.0])
         ax2.invert_yaxis()
-        original_ylim = ax2.get_ylim()
+        ax2.set_ylim(10, -20)
         ps.annotate_significance(ax2, result, groups=("a", "b"), y_offset=9)
         fig2.canvas.draw()
         lines2, _ = _annotation_artists(ax2)
@@ -1308,7 +1566,6 @@ class TestCompactLettersAndValidation:
 
         expected = 9.0 * fig2.dpi / 72.0
         assert (shifted_disp - baseline_disp) == pytest.approx(expected, abs=0.5)
-        assert ax2.get_ylim()[1] < original_ylim[1]
 
     @pytest.mark.parametrize("offset", [np.float32(2), np.float64(2), np.int64(2)])
     def test_numpy_real_y_offset_is_accepted(self, offset):
