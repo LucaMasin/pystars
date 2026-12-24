@@ -9,7 +9,7 @@ export, often in a single call.
 ## Installation
 
 ```bash
-uv add git+https://github.com/LucaMasin/pystars --tag v0.1.0
+uv add git+https://github.com/LucaMasin/pystars --tag v0.2.0
 ```
 
 PyStars is not on PyPI; the `pystars` name there belongs to an unrelated project.

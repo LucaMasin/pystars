@@ -12,7 +12,7 @@ project, so `uv add pystars` installs the wrong package. Install from GitHub
 instead, pinned to a release tag:
 
 ```bash
-uv add git+https://github.com/LucaMasin/pystars --tag v0.1.0
+uv add git+https://github.com/LucaMasin/pystars --tag v0.2.0
 ```
 
 Replace the tag with the release you want. See the
@@ -28,7 +28,7 @@ packages, and register a Jupyter kernel from it:
 mkdir analysis-env && cd analysis-env
 uv init --bare --python 3.11
 uv python pin 3.11
-uv add git+https://github.com/LucaMasin/pystars --tag v0.1.0
+uv add git+https://github.com/LucaMasin/pystars --tag v0.2.0
 uv add seaborn ipykernel
 uv run python -m ipykernel install --user --name analysis-env --display-name "Python (analysis-env)"
 ```
@@ -53,7 +53,7 @@ pystars.show_versions()
 ```
 
 ```
-PyStars          0.1.0 (git 3098262)
+PyStars          0.2.0 (git 1663dec)
 Python           3.11.16
 Platform         Linux-7.3.8-4-omarchy-x86_64-with-glibc2.44
 numpy            2.4.6

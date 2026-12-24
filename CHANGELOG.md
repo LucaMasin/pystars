@@ -6,6 +6,8 @@ All notable changes to PyStars are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
 ### Changed
 
 - `adjust_pairwise()` now emits a `UserWarning` when the input p-value column
@@ -70,5 +72,6 @@ First tagged release. It covers the continuous-data tests.
 - The README no longer tells users to run `uv add pystars`, which installs an
   unrelated package from PyPI. It now installs from GitHub.
 
-[Unreleased]: https://github.com/LucaMasin/pystars/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/LucaMasin/pystars/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/LucaMasin/pystars/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/LucaMasin/pystars/releases/tag/v0.1.0
