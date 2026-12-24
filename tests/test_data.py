@@ -383,3 +383,19 @@ class TestValidation:
         )
         with pytest.raises(ValueError, match="subject 'a1'"):
             normalize_data(df, format="wide", groups=["pre", "post"], subject_index="animal")
+
+    def test_wide_repeated_row_index_normalizes(self):
+        df = pd.DataFrame(
+            {"wt": [1.0, 2.0, 3.0, 4.0], "mut": [6.0, 7.0, 8.0, 9.0]}, index=[0, 1, 0, 1]
+        )
+        data = normalize_data(df, format="wide", groups=["wt", "mut"])
+        assert len(data.df) == 8
+        assert data.subject_col == "subject"
+
+    def test_wide_paired_differences_reject_repeated_row_index(self):
+        df = pd.DataFrame(
+            {"wt": [1.0, 2.0, 3.0, 4.0], "mut": [6.0, 7.0, 8.0, 9.0]}, index=[0, 1, 0, 1]
+        )
+        data = normalize_data(df, format="wide", groups=["wt", "mut"])
+        with pytest.raises(ValueError, match="appears more than once"):
+            paired_differences(data)

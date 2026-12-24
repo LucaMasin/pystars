@@ -6,8 +6,33 @@ All notable changes to PyStars are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `adjust_pairwise()` now emits a `UserWarning` when the input p-value column
+  is already multiplicity-adjusted, using the `p_adjust` provenance column now
+  recorded by Tukey, Games-Howell, and Dunn post-hoc tables. Unadjusted Dunn
+  tables (`p_adjust=None`) and arbitrary user tables do not warn.
+
 ### Fixed
 
+- Zero-variance samples are treated as not assessable for normality, so the
+  dispatcher routes them to non-parametric tests instead of returning invalid
+  parametric p-values. Direct calls that cannot produce a valid statistic now
+  raise `ValueError`: constant paired differences, both independent groups
+  constant, one-way ANOVA when every group is constant, and Welch's ANOVA when
+  any group has zero variance.
+- Paired data with no complete subject pairs now raise a clear `ValueError` in
+  `test()`, `ttest()`, and `wilcoxon()` instead of an internal `AssertionError`.
+  `ttest()` now raises `ValueError` when an independent group has fewer than 2
+  observations or paired data has fewer than 2 complete pairs, and two-way
+  ANOVA raises `ValueError` for all-constant data or too few observations
+  instead of `KeyError` or an internal backend error.
+- `test(..., paired=True)` with a list of factor columns now always raises a
+  helpful `ValueError` instead of running an unpaired two-way ANOVA or
+  reporting a repeated-measures error.
+- Independent tests, assumption checks, and post-hoc tests on wide data now
+  accept a repeated row index instead of rejecting it as duplicate subjects.
+  Paired tests on wide data still validate subject uniqueness.
 - Significance brackets and compact-letter labels now clear all rendered data
   artists across the annotated x interval, including unmapped categories and
   sibling hue cells.

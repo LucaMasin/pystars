@@ -1,10 +1,13 @@
 """Tests for multiple-comparison correction helpers."""
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from pystars.corrections import adjust_pairwise, adjust_pvalues, adjust_results
+from pystars.posthoc import posthoc_dunn, posthoc_games_howell, posthoc_tukey
 from pystars.result import TestResult, to_dataframe
 
 
@@ -101,6 +104,71 @@ class TestAdjustPairwise:
     def test_missing_p_column_raises(self):
         with pytest.raises(ValueError, match="p_col"):
             adjust_pairwise(pd.DataFrame({"pval": [0.01]}), p_col="p")
+
+    def test_warns_when_input_p_is_already_adjusted(self):
+        pairwise = pd.DataFrame(
+            {
+                "A": ["a", "a", "b"],
+                "B": ["b", "c", "c"],
+                "p": [0.01, 0.03, 0.20],
+                "p_adjust": ["tukey"] * 3,
+            }
+        )
+        with pytest.warns(UserWarning, match="already"):
+            adjusted = adjust_pairwise(pairwise, method="holm")
+        assert adjusted["p_adjusted"].to_list() == pytest.approx([0.03, 0.06, 0.20])
+        assert adjusted["p_adjust_method"].to_list() == ["holm"] * 3
+
+    def test_no_warning_for_arbitrary_user_table(self):
+        pairwise = pd.DataFrame({"A": ["a", "a"], "B": ["b", "c"], "p": [0.01, 0.03]})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            adjust_pairwise(pairwise, method="holm")
+
+    def test_no_warning_for_unadjusted_provenance(self):
+        pairwise = pd.DataFrame(
+            {
+                "A": ["a", "a"],
+                "B": ["b", "c"],
+                "p": [0.01, 0.03],
+                "p_adjust": ["none", "none"],
+            }
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            adjust_pairwise(pairwise, method="holm")
+
+    def test_warns_for_adjusted_posthoc_tables(self):
+        rng = np.random.default_rng(42)
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 20 + ["b"] * 20 + ["c"] * 20,
+                "value": np.concatenate(
+                    [rng.normal(10, 2, 20), rng.normal(14, 2, 20), rng.normal(18, 2, 20)]
+                ),
+            }
+        )
+        for posthoc in (posthoc_tukey, posthoc_games_howell, posthoc_dunn):
+            table = posthoc(df, value="value", group="group").pairwise
+            assert table is not None
+            with pytest.warns(UserWarning, match="already"):
+                adjust_pairwise(table)
+
+    def test_no_warning_for_unadjusted_dunn_table(self):
+        rng = np.random.default_rng(42)
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 20 + ["b"] * 20 + ["c"] * 20,
+                "value": np.concatenate(
+                    [rng.normal(10, 2, 20), rng.normal(14, 2, 20), rng.normal(18, 2, 20)]
+                ),
+            }
+        )
+        table = posthoc_dunn(df, value="value", group="group", p_adjust=None).pairwise
+        assert table is not None
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            adjust_pairwise(table)
 
 
 class TestToDataframeCorrection:
