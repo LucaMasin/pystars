@@ -54,6 +54,11 @@ class TestPosthocTukey:
         # At least one pairwise comparison should be significant
         assert (result.pairwise["p"] < 0.05).any()
 
+    def test_pairwise_records_adjusted_p_provenance(self, three_groups):
+        result = posthoc_tukey(three_groups, value="value", group="group")
+        assert result.pairwise is not None
+        assert set(result.pairwise["p_adjust"]) == {"tukey"}
+
 
 class TestPosthocGamesHowell:
     def test_returns_test_result_with_pairwise(self, three_groups_unequal_var):
@@ -68,6 +73,11 @@ class TestPosthocGamesHowell:
         result = posthoc_games_howell(three_groups_unequal_var, value="value", group="group")
         assert result.pairwise is not None
         assert (result.pairwise["p"] < 0.05).any()
+
+    def test_pairwise_records_adjusted_p_provenance(self, three_groups_unequal_var):
+        result = posthoc_games_howell(three_groups_unequal_var, value="value", group="group")
+        assert result.pairwise is not None
+        assert set(result.pairwise["p_adjust"]) == {"games-howell"}
 
 
 class TestPosthocDunn:
@@ -95,6 +105,11 @@ class TestPosthocDunn:
         adj = result.pairwise["p"].to_numpy()
         unadj = result_unadj.pairwise["p"].to_numpy()
         assert (adj >= unadj - 1e-10).all()
+
+    def test_unadjusted_dunn_records_none_provenance(self, three_groups):
+        result = posthoc_dunn(three_groups, value="value", group="group", p_adjust=None)
+        assert result.pairwise is not None
+        assert set(result.pairwise["p_adjust"]) == {"none"}
 
 
 class TestEdgeCases:
