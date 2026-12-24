@@ -249,6 +249,50 @@ class TestTwoGroupDispatch:
         result = test(df, value="value", group="group")
         assert result.test_name == "Mann-Whitney U test"
 
+    def test_constant_group_routes_to_mann_whitney(self):
+        rng = np.random.default_rng(11)
+        df = pd.DataFrame(
+            {
+                "group": ["A"] * 8 + ["B"] * 8,
+                "value": np.concatenate([np.zeros(8), rng.normal(5, 1, 8)]),
+            }
+        )
+        result = test(df, value="value", group="group")
+        assert result.test_name == "Mann-Whitney U test"
+        assert result.assumptions is not None
+        assert result.assumptions["normality"]["note"] == "skipped: zero variance"
+        assert math.isnan(result.assumptions["normality"]["p"])
+        assert result.p_value < 0.05
+
+    def test_two_constant_groups_route_to_mann_whitney(self):
+        df = pd.DataFrame({"group": ["A"] * 8 + ["B"] * 8, "value": [0.0] * 8 + [1.0] * 8})
+        result = test(df, value="value", group="group")
+        assert result.test_name == "Mann-Whitney U test"
+
+    def test_paired_constant_differences_route_to_wilcoxon(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre"] * 5 + ["post"] * 5,
+                "subject": [f"s{i}" for i in range(5)] * 2,
+                "value": [10.0, 12.0, 14.0, 16.0, 18.0] + [15.0, 17.0, 19.0, 21.0, 23.0],
+            }
+        )
+        result = test(df, value="value", group="group", subject="subject", paired=True)
+        assert result.test_name == "Wilcoxon signed-rank test"
+        assert result.assumptions is not None
+        assert result.assumptions["normality"]["note"] == "skipped: zero variance"
+
+    def test_paired_noisy_constant_differences_route_to_wilcoxon(self):
+        df = pd.DataFrame(
+            {
+                "group": ["pre"] * 5 + ["post"] * 5,
+                "subject": [f"s{i}" for i in range(5)] * 2,
+                "value": [0.0, 0.1, 0.2, 0.3, 0.4] + [1.0, 1.1, 1.2, 1.3, 1.4],
+            }
+        )
+        result = test(df, value="value", group="group", subject="subject", paired=True)
+        assert result.test_name == "Wilcoxon signed-rank test"
+
     def test_single_group_raises_clear_error(self):
         df = pd.DataFrame({"group": ["wt", "wt"], "value": [1.0, 2.0]})
         with pytest.raises(ValueError, match="at least 2 groups"):
@@ -284,6 +328,27 @@ class TestManyGroupDispatch:
         assert result.posthoc is not None
         assert isinstance(result.posthoc, TestResult)
         assert result.posthoc.test_name == "Dunn's test"
+
+    def test_zero_variance_group_routes_to_kruskal_and_ignores_shift(self):
+        rng = np.random.default_rng(1)
+        groups = {"A": np.zeros(8), "B": rng.normal(5, 1, 8), "C": rng.normal(10, 2, 8)}
+        p_values = []
+        for shift in (0, 1, 100):
+            df = pd.DataFrame(
+                [
+                    {"group": name, "value": value + shift}
+                    for name, values in groups.items()
+                    for value in values
+                ]
+            )
+            result = test(df, value="value", group="group")
+            assert result.test_name == "Kruskal-Wallis test"
+            assert result.assumptions is not None
+            assert result.assumptions["normality"]["note"] == "skipped: zero variance"
+            p_values.append(result.p_value)
+        assert p_values[0] < 0.05
+        assert p_values[1] == pytest.approx(p_values[0])
+        assert p_values[2] == pytest.approx(p_values[0])
 
     def test_nonsig_anova_no_posthoc(self, three_same_mean):
         result = test(three_same_mean, value="value", group="group")
@@ -343,6 +408,17 @@ class TestTwoWayDispatch:
         )
         assert result.posthoc is None
 
+    def test_all_constant_factorial_raises_clear_error(self):
+        df = pd.DataFrame(
+            {
+                "A": ["a1"] * 4 + ["a2"] * 4,
+                "B": ["b1", "b2"] * 4,
+                "value": [1.0] * 8,
+            }
+        )
+        with pytest.raises(ValueError, match="zero variance"):
+            test(df, value="value", group=["A", "B"])
+
     def test_posthoc_gating_ignores_nan_term_p(self, twoway_main_effect_only, monkeypatch):
         fake = pd.DataFrame(
             [
@@ -385,6 +461,17 @@ class TestTwoWayDispatch:
 
 
 class TestPairedManyGroups:
+    def test_paired_no_complete_pairs_raises_clear_error(self):
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 3 + ["b"] * 3,
+                "subject": range(6),
+                "value": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }
+        )
+        with pytest.raises(ValueError, match="complete pair"):
+            test(df, value="value", group="group", subject="subject", paired=True)
+
     def test_paired_more_than_two_groups_raises(self):
         subjects = [f"s{i}" for i in range(5)]
         df = pd.DataFrame(
@@ -398,6 +485,20 @@ class TestPairedManyGroups:
             ValueError, match="repeated-measures designs with more than 2 conditions"
         ):
             test(df, value="value", group="group", subject="subject", paired=True)
+
+    @pytest.mark.parametrize("second_levels", [["b1"], ["b1", "b2"]])
+    def test_paired_with_factor_list_raises(self, second_levels):
+        subjects = [f"s{i}" for i in range(5)]
+        rows = [
+            {"A": a, "B": b, "subject": subject, "value": value}
+            for a in ["a1", "a2"]
+            for b in second_levels
+            for subject in subjects
+            for value in [len(a) + len(b) + len(subject)]
+        ]
+        df = pd.DataFrame(rows)
+        with pytest.raises(ValueError, match="factor columns"):
+            test(df, value="value", group=["A", "B"], subject="subject", paired=True)
 
 
 class TestAssumptionsAttached:
@@ -450,6 +551,26 @@ class TestAssumptionsAttached:
         assert pd.isna(table.loc[0, "normality_p"])
         assert table.loc[0, "normality_note"] == "skipped: n < 3"
 
+    def test_zero_variance_normality_skipped_display_and_export(self):
+        df = pd.DataFrame(
+            {
+                "group": ["a"] * 8 + ["b"] * 8,
+                "value": [0.0] * 8 + list(np.arange(1.0, 9.0)),
+            }
+        )
+        result = test(df, value="value", group="group")
+        assert result.assumptions is not None
+        norm = result.assumptions["normality"]
+        assert math.isnan(norm["statistic"])
+        assert math.isnan(norm["p"])
+        assert norm["passed"] is False
+        assert norm["note"] == "skipped: zero variance"
+        summary = result.summary()
+        assert "normality (shapiro): p=N/A (not assessed)" in summary
+        table = result.to_dataframe()
+        assert pd.isna(table.loc[0, "normality_p"])
+        assert table.loc[0, "normality_note"] == "skipped: zero variance"
+
 
 class TestWideFormat:
     def test_wide_two_groups(self):
@@ -457,3 +578,18 @@ class TestWideFormat:
         result = test(df, format="wide", groups=["wt", "mut"])
         assert isinstance(result, TestResult)
         assert result.p_value < 0.05
+
+    def test_wide_independent_repeated_row_index_works(self):
+        df = pd.DataFrame(
+            {"wt": [1.0, 2.0, 3.0, 4.0], "mut": [6.0, 7.0, 8.0, 9.0]}, index=[0, 1, 0, 1]
+        )
+        result = test(df, format="wide", groups=["wt", "mut"])
+        assert isinstance(result, TestResult)
+        assert result.p_value < 0.05
+
+    def test_wide_paired_repeated_row_index_raises(self):
+        df = pd.DataFrame(
+            {"wt": [1.0, 2.0, 3.0, 4.0], "mut": [6.0, 7.0, 8.0, 9.0]}, index=[0, 1, 0, 1]
+        )
+        with pytest.raises(ValueError, match="appears more than once"):
+            test(df, format="wide", groups=["wt", "mut"], paired=True)

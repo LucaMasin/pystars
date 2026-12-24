@@ -89,8 +89,11 @@ def normalize_data(
     -----
     Rows with a missing value, a missing group label, or a missing subject are
     dropped before the canonical frame is built. If no rows remain, a
-    ``ValueError`` is raised. The value column must be numeric, at least two
-    groups are required, and a subject can have at most one row per group.
+    ``ValueError`` is raised. The value column must be numeric and at least two
+    groups are required. Long input with a subject column and wide input with
+    an explicit ``subject_index`` require at most one row per subject and group.
+    Wide input without ``subject_index`` permits repeated row indices so
+    independent tests can run; paired tests still require unique subjects.
 
     Raises
     ------
@@ -235,7 +238,10 @@ def _normalize_wide(
         )
     melted["group"] = melted["group"].astype(str)
     melted = melted.loc[:, ["value", "group", "subject"]].reset_index(drop=True)
-    _validate_canonical(melted, subject_col=subject_col)
+    # Row-index subjects only matter for pairing. Independent tests ignore them,
+    # so duplicate indices are allowed here; paired tests validate uniqueness
+    # when they build the paired pivot.
+    _validate_canonical(melted, subject_col=None if subjects_from_index else subject_col)
     return LongData(df=melted, group_cols=["group"], subject_col=subject_col, value_col="value")
 
 

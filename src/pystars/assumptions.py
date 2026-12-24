@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+import numpy as np
 import pandas as pd
 from scipy import stats
 
@@ -11,6 +12,15 @@ from pystars.data import LongData, normalize_data, paired_differences
 from pystars.result import TestResult
 
 SMALL_N = 3  # Below this per group, normality is unreliable -> treat as non-normal.
+
+
+def _is_constant(values: np.ndarray) -> bool:
+    """Return True when all values are equal within floating-point noise."""
+    if len(values) == 0:
+        return False
+    span = float(np.max(values) - np.min(values))
+    scale = float(np.max(np.abs(values)))
+    return span <= 1e-12 * scale
 
 
 def _check_normality(
@@ -23,7 +33,8 @@ def _check_normality(
     independently and report the worst-case (minimum) p-value.
 
     Samples smaller than ``SMALL_N`` are skipped. The result has NaN statistic
-    and p-value, ``passed=False``, and a ``note`` key.
+    and p-value, ``passed=False``, and a ``note`` key. Constant samples (zero
+    range, allowing for floating-point noise) are skipped the same way.
     """
     if paired:
         diffs = paired_differences(data)
@@ -35,6 +46,16 @@ def _check_normality(
                 "passed": False,
                 "alpha": alpha,
                 "note": "skipped: n < 3",
+                "per_group": None,
+            }
+        if _is_constant(diffs):
+            return {
+                "method": "shapiro",
+                "statistic": float("nan"),
+                "p": float("nan"),
+                "passed": False,
+                "alpha": alpha,
+                "note": "skipped: zero variance",
                 "per_group": None,
             }
         w, p = stats.shapiro(diffs)
@@ -62,7 +83,18 @@ def _check_normality(
 
     rows = []
     for grp, sub in data.df.groupby("group", sort=False):
-        w, p = stats.shapiro(sub["value"].to_numpy())
+        values = sub["value"].to_numpy()
+        if _is_constant(values):
+            return {
+                "method": "shapiro",
+                "statistic": float("nan"),
+                "p": float("nan"),
+                "passed": False,
+                "alpha": alpha,
+                "note": "skipped: zero variance",
+                "per_group": _per_group_table(data),
+            }
+        w, p = stats.shapiro(values)
         rows.append({"group": grp, "W": float(w), "p": float(p), "normal": bool(p > alpha)})
     per_group = pd.DataFrame(rows)
     worst = per_group.loc[per_group["p"].idxmin()]
@@ -130,9 +162,11 @@ def check_normality(
     and the smallest p-value is used for the returned result. For paired data,
     it is applied to the within-subject differences instead. Groups with fewer
     than :data:`SMALL_N` observations are treated as non-normal because the
-    normality check is unreliable at that sample size. The normality check is
-    skipped for those samples: statistic and p-value are NaN, ``passed`` is
-    ``False``, and ``extra["note"]`` explains the skip.
+    normality check is unreliable at that sample size. Constant data (zero
+    range, allowing for floating-point noise) cannot be assessed for normality
+    either. The normality check is skipped for those samples: statistic and
+    p-value are NaN, ``passed`` is ``False``, and ``extra["note"]`` explains
+    the skip.
 
     Parameters
     ----------

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pingouin as pg
 
+from pystars.assumptions import _is_constant
 from pystars.data import LongData, _validate_unique_subject_group, normalize_data
 from pystars.result import TestResult
 
@@ -43,6 +44,12 @@ def _paired_pivot(data: LongData) -> pd.DataFrame:
     pivot = pivot.loc[:, [g for g in group_order if g in pivot.columns]].dropna()
     if pivot.shape[1] != 2:
         raise ValueError(f"paired tests require exactly 2 groups, got {pivot.shape[1]}.")
+    if pivot.empty:
+        raise ValueError(
+            "paired tests require at least one complete pair (a subject with observations "
+            "in both groups), but none remain after dropping missing measurements. "
+            "Check that the same subjects appear in both groups."
+        )
     return pivot
 
 
@@ -125,14 +132,37 @@ def ttest(
 
     if paired:
         pivot = _paired_pivot(data)
+        if len(pivot) < 2:
+            raise ValueError(
+                f"paired t-test requires at least 2 complete subject pairs, got {len(pivot)}. "
+                "Provide measurements for at least 2 subjects in both groups."
+            )
         g1, g2 = pivot.columns[0], pivot.columns[1]
         x, y = pivot[g1], pivot[g2]
+        if _is_constant((y - x).to_numpy()):
+            raise ValueError(
+                "paired t-test cannot be computed when all paired differences are "
+                "constant (zero variance). Provide data with varying differences or "
+                "use a different test."
+            )
         pg_res = pg.ttest(x, y, paired=True)
         cohen_d = float(pg.compute_effsize(x, y, paired=True, eftype="cohen"))
         test_name = "Paired t-test"
     else:
         groups_arr = _require_n_groups(data, 2, "t-test")
+        small = [(label, len(values)) for label, values in groups_arr if len(values) < 2]
+        if small:
+            label, n = small[0]
+            raise ValueError(
+                f"t-test requires at least 2 observations per group, got {n} in group "
+                f"{label!r}. Provide at least 2 observations in each group."
+            )
         x, y = groups_arr[0][1], groups_arr[1][1]
+        if _is_constant(x) and _is_constant(y):
+            raise ValueError(
+                "t-test cannot be computed when both groups are constant "
+                "(zero variance). Provide data with variation in at least one group."
+            )
         pg_res = pg.ttest(x, y, paired=False, correction=bool(welch))  # type: ignore[reportArgumentType]
         cohen_d = float(pg.compute_effsize(x, y, paired=False, eftype="cohen"))
         test_name = "Welch's t-test" if welch else "Student's t-test"
@@ -372,12 +402,24 @@ def anova(
         groups=groups,
         subject_index=subject_index,
     )
-    _require_min_groups(data, 2, "ANOVA")
+    groups_arr = _require_min_groups(data, 2, "ANOVA")
 
     if welch:
+        constant_groups = [label for label, values in groups_arr if _is_constant(values)]
+        if constant_groups:
+            names = ", ".join(repr(label) for label in constant_groups)
+            raise ValueError(
+                f"Welch's ANOVA cannot be computed when a group has zero variance ({names}). "
+                "Provide data with varying values in every group or use a different test."
+            )
         pg_res = pg.welch_anova(data=data.df, dv="value", between="group")
         test_name = "Welch's ANOVA"
     else:
+        if all(_is_constant(values) for _, values in groups_arr):
+            raise ValueError(
+                "one-way ANOVA cannot be computed when every group has zero variance. "
+                "Provide data with varying values or use a different test."
+            )
         pg_res = pg.anova(data=data.df, dv="value", between="group", detailed=True)
         test_name = "One-way ANOVA"
 
@@ -530,18 +572,37 @@ def anova_twoway(
         raise ValueError(
             f"two-way ANOVA requires at least 2 factor columns, got {len(factor_cols)}."
         )
+    if _is_constant(data.df["value"].to_numpy()):
+        raise ValueError(
+            "two-way ANOVA cannot be computed when all values are constant (zero variance). "
+            "Provide data with variation or use a different test."
+        )
 
-    if len(factor_cols) >= 3:
-        safe_names = [f"__pystars_factor_{i}__" for i in range(len(factor_cols))]
-        renamed = data.df.rename(columns=dict(zip(factor_cols, safe_names, strict=True)))
-        pg_res = pg.anova(data=renamed, dv="value", between=safe_names, detailed=True)
-        sources = pg_res["Source"].astype(str)
-        for original, safe in zip(factor_cols, safe_names, strict=True):
-            sources = sources.str.replace(safe, str(original), regex=False)
-        pg_res = pg_res.copy()
-        pg_res["Source"] = sources
-    else:
-        pg_res = pg.anova(data=data.df, dv="value", between=factor_cols, detailed=True)
+    try:
+        if len(factor_cols) >= 3:
+            safe_names = [f"__pystars_factor_{i}__" for i in range(len(factor_cols))]
+            renamed = data.df.rename(columns=dict(zip(factor_cols, safe_names, strict=True)))
+            pg_res = pg.anova(data=renamed, dv="value", between=safe_names, detailed=True)
+            sources = pg_res["Source"].astype(str)
+            for original, safe in zip(factor_cols, safe_names, strict=True):
+                sources = sources.str.replace(safe, str(original), regex=False)
+            pg_res = pg_res.copy()
+            pg_res["Source"] = sources
+        else:
+            pg_res = pg.anova(data=data.df, dv="value", between=factor_cols, detailed=True)
+    except (AssertionError, ValueError) as exc:
+        raise ValueError(
+            "two-way ANOVA could not be computed with these data. Check that there are enough "
+            "observations and residual variation to estimate every term."
+        ) from exc
+
+    required = {"Source", "F", "p_unc", "np2"}
+    if not required.issubset(pg_res.columns):
+        raise ValueError(
+            "two-way ANOVA could not compute an F statistic because the data have zero "
+            "residual variance or too few observations. Provide data with variation within "
+            "factor combinations."
+        )
 
     source_name = " * ".join(str(col) for col in factor_cols)
     interaction = pg_res[pg_res["Source"].astype(str) == source_name]

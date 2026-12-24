@@ -19,19 +19,19 @@ flowchart TD
     H -->|Paired / matched\nsame animal, same culture, before-after| K{Differences approximately normal?}
 
     J -->|Yes| L{Equal variance?}
-    J -->|No / small n / skewed| M[Mann-Whitney U test\nor permutation test]
+    J -->|No / small n / zero variance / skewed| M[Mann-Whitney U test\nor permutation test]
 
     L -->|Yes| N[Unpaired Student's t-test]
     L -->|No| O[Welch's t-test]
 
     K -->|Yes| P[Paired t-test]
-    K -->|No| Q[Wilcoxon signed-rank test\nor permutation paired test]
+    K -->|No / small n / zero variance| Q[Wilcoxon signed-rank test\nor permutation paired test]
 
     I -->|One factor\n3+ groups| R{Approximately normal?}
     I -->|Two or more factors\ngenotype × time, treatment × injury| S{Independent or repeated measures?}
 
     R -->|Yes| T{Equal variance?}
-    R -->|No| U[Kruskal-Wallis test\nthen Dunn's post-hoc]
+    R -->|No / zero variance| U[Kruskal-Wallis test\nthen Dunn's post-hoc]
 
     T -->|Yes| V[One-way ANOVA\nthen Tukey post-hoc]
     T -->|No| W[Welch ANOVA\nthen Games-Howell post-hoc]
@@ -110,7 +110,7 @@ Example: wild-type versus mutant axon length.
 |---|---|
 | Roughly normal, similar variance | Student's t-test |
 | Roughly normal, unequal variance | Welch's t-test |
-| Clearly non-normal or small n | Mann-Whitney U or permutation test |
+| Clearly non-normal, small n, or zero variance | Mann-Whitney U or permutation test |
 
 For biological data, Welch's t-test is often safer than Student's t-test because equal variance is rarely guaranteed.
 
@@ -123,7 +123,7 @@ Example: before and after treatment in the same culture, or injured versus contr
 | Data behavior | Test |
 |---|---|
 | Paired differences roughly normal | Paired t-test |
-| Paired differences non-normal | Wilcoxon signed-rank test |
+| Paired differences non-normal or zero variance | Wilcoxon signed-rank test |
 | Complex repeated design | Mixed-effects model |
 
 ---
@@ -136,7 +136,7 @@ Example: control, injury, and injury with drug.
 |---|---|
 | Normal, equal variance | One-way ANOVA with Tukey |
 | Normal, unequal variance | Welch ANOVA with Games-Howell |
-| Non-normal | Kruskal-Wallis with Dunn's test |
+| Non-normal or zero-variance group | Kruskal-Wallis with Dunn's test |
 
 ---
 
