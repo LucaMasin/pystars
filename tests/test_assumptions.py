@@ -283,3 +283,19 @@ class TestPublicAPI:
         summary = result.summary()
         assert "nan" not in summary.lower()
         assert "N/A" in summary
+
+    def test_wide_repeated_row_index_independent_assumption_checks_work(self):
+        rng = np.random.default_rng(5)
+        df = pd.DataFrame(
+            {"wt": rng.normal(10, 1, 20), "mut": rng.normal(12, 1, 20)},
+            index=[0, 1] * 10,
+        )
+        assert math.isfinite(check_normality(df, format="wide", groups=["wt", "mut"]).p_value)
+        assert math.isfinite(check_equal_variance(df, format="wide", groups=["wt", "mut"]).p_value)
+
+    def test_wide_repeated_row_index_paired_normality_raises(self):
+        df = pd.DataFrame(
+            {"wt": [1.0, 2.0, 3.0, 4.0], "mut": [6.0, 7.0, 8.0, 9.0]}, index=[0, 1, 0, 1]
+        )
+        with pytest.raises(ValueError, match="appears more than once"):
+            check_normality(df, format="wide", groups=["wt", "mut"], paired=True)

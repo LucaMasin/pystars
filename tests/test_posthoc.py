@@ -109,3 +109,16 @@ class TestEdgeCases:
         result = posthoc_tukey(df, value="value", group="group")
         assert result.pairwise is not None
         assert len(result.pairwise) == 1
+
+    def test_wide_repeated_row_index_works(self, rng):
+        df = pd.DataFrame(
+            {
+                "a": rng.normal(10, 1, 12),
+                "b": rng.normal(12, 1, 12),
+                "c": rng.normal(14, 1, 12),
+            },
+            index=[0, 1, 2] * 4,
+        )
+        result = posthoc_tukey(df, format="wide", groups=["a", "b", "c"])
+        assert result.pairwise is not None
+        assert len(result.pairwise) == 3
