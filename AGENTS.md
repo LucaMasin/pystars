@@ -200,13 +200,19 @@ Key contracts:
   specific dodged cell on a Seaborn hue plot. Scalar entries target one x tick.
 - Scalar targets always use the exact x-tick center. For tuple targets, the
   resolver checks in order: a matching vertical bar, a summary marker, a
-  vertical error-bar stem, then the inferred center of a point collection.
-  Conflicting candidates at the same priority raise an ambiguity error.
-- For vertical clearance, bars, raw point collections, summary markers, and
-  error-bar stems and caps all contribute. In layered raw-plus-summary plots,
-  summary geometry controls x placement without excluding raw-point geometry
-  from clearance. Brackets and compact-letter labels clear all rendered data
-  artists in the annotated x interval, not only the comparison endpoints.
+  filled polygon such as a violin body, a vertical error-bar stem, then the
+  inferred center of a point collection. Conflicting candidates at the same
+  priority raise an ambiguity error.
+- For vertical clearance, bars, raw point collections, summary markers,
+  error-bar stems and caps, and filled polygon bodies such as violins all
+  contribute, including hue-dodged and split violins. Polygon collections that
+  span essentially the axes, and constant-band reference shading from
+  `fill_between`, are ignored so `axvspan`, `axhspan`, and `fill_between`
+  shading does not become a clearance target. In layered raw-plus-summary
+  plots, summary geometry controls x placement without excluding raw-point
+  geometry from clearance. Brackets and compact-letter labels clear all
+  rendered data artists in the annotated x interval, not only the comparison
+  endpoints.
 - Capped Seaborn `Line2D` error bars can store caps and stems as finite runs
   separated by `NaN`; parse the vertical stem runs independently. Do not treat
   standalone horizontal lines as caps because they can be reference lines.
